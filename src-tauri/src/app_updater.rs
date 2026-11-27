@@ -20,9 +20,10 @@ pub(crate) fn is_newer(current: &Version, candidate: &Version) -> bool {
 
     match (fork_revision(current), fork_revision(candidate)) {
         (Some(current), Some(candidate)) => candidate > current,
-        // Older fork packages only embedded the upstream version, without a
-        // revision. A tagged build of that core is a known later fork release.
-        (None, Some(_)) if current.pre.is_empty() => true,
+        // A stable build without a fork revision cannot be distinguished from
+        // another build of the same core version. Do not infer an update only
+        // from the upstream tag suffix.
+        (None, Some(_)) if current.pre.is_empty() => false,
         // An untagged build cannot establish that it is newer than this fork.
         (Some(_), None) => false,
         _ => candidate.cmp_precedence(current).is_gt(),
@@ -62,6 +63,8 @@ mod tests {
         for (current, candidate, fixed_policy, available) in [
             ("4.0.5", "4.0.5-codex-auth-74", false, false),
             ("4.0.5", "4.0.6-codex-auth-75", false, true),
+            ("4.0.43", "4.0.43-codex-auth-149", true, false),
+            ("4.0.43", "4.0.44-codex-auth-150", true, true),
             ("4.0.6-codex-auth-75", "4.0.6-codex-auth-76", true, true),
             ("4.0.6-codex-auth-75", "4.0.6-codex-auth-75", true, false),
             ("4.0.6-codex-auth-100", "4.0.6-codex-auth-99", true, false),
@@ -121,8 +124,10 @@ mod tests {
     #[test]
     fn fork_updates_compare_numeric_revisions_and_reject_downgrades() {
         for (current, candidate, expected) in [
-            ("4.0.5", "4.0.5-codex-auth-74", true),
+            ("4.0.5", "4.0.5-codex-auth-74", false),
+            ("4.0.43", "4.0.43-codex-auth-149", false),
             ("4.0.5", "4.0.6-codex-auth-75", true),
+            ("4.0.43", "4.0.44-codex-auth-150", true),
             ("4.0.6-codex-auth-75", "4.0.6-codex-auth-76", true),
             ("4.0.6-codex-auth-99", "4.0.6-codex-auth-100", true),
             ("4.0.6-codex-auth-100", "4.0.6-codex-auth-99", false),
