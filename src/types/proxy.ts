@@ -324,6 +324,25 @@ export interface IntentRule {
 export interface IntentRoutingConfig {
   enabled: boolean;
   rules: IntentRule[];
+  smart?: SmartIntentConfig;
+}
+
+export interface IntentTarget {
+  providerId: string;
+  model: string;
+  effort?: string | null;
+}
+export interface SmartIntentConfig {
+  enabled: boolean;
+  classifiers: IntentTarget[];
+  categories: {
+    description: string;
+    targets: IntentTarget[];
+    tier?: "easy" | "hard" | null;
+  }[];
+  prompt: string;
+  timeoutMs: number;
+  keepWarm?: boolean;
 }
 
 // ==================== 局域网网关（Fork 扩展，默认关闭） ====================

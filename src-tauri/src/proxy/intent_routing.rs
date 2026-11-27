@@ -146,6 +146,8 @@ pub struct IntentRule {
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct IntentRoutingConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smart: Option<super::smart_intent::SmartConfig>,
     /// 总开关（默认关闭）。
     #[serde(default)]
     pub enabled: bool,
@@ -294,7 +296,7 @@ fn is_warmup(body: &Value, has_anthropic_beta: bool) -> bool {
 }
 
 /// Claude Code 上下文压缩（compact）：机器特征，用户无法手动设置。对齐 copilot_optimizer。
-fn is_compact(body: &Value) -> bool {
+pub(super) fn is_compact(body: &Value) -> bool {
     let system_text = extract_system_text(body);
     if system_text
         .starts_with("You are a helpful AI assistant tasked with summarizing conversations")
@@ -512,6 +514,7 @@ mod tests {
         IntentRoutingConfig {
             enabled: true,
             rules,
+            smart: None,
         }
     }
 
@@ -765,6 +768,7 @@ mod tests {
     fn config_round_trips_camelcase_and_tagged_matcher() {
         let c = IntentRoutingConfig {
             enabled: true,
+            smart: None,
             rules: vec![IntentRule {
                 id: "r".into(),
                 name: "n".into(),
