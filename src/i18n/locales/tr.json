@@ -192,7 +192,6 @@
       "description": "Seçtiğiniz klasörde bir terminal açılır ve {{app}}, \"{{name}}\" ayarlarıyla başlatılır. Genellikle proje klasörünüzü seçebilirsiniz.",
       "isolationTitle": "Bu terminal yalıtılmıştır",
       "isolationBody": "Bu terminal \"{{name}}\" sağlayıcısında kalır: CC Switch'te daha sonra sağlayıcı değiştirmeniz bu terminali etkilemez ve CC Switch'in o anda kullandığı sağlayıcıyı değiştirmez.",
-      "isolationBodyAgy": "\"{{name}}\" anahtarı ve adresi yalnızca bu terminaldeki agy için kullanılır; Antigravity ayarlarına veya kalıcı bir başlatıcıya kaydedilmez. macOS/Linux, okunduktan sonra silinen 0600 izinli geçici bir ortam dosyası kullanır. Başka bir terminalde doğrudan agy çalıştırıldığında mevcut Google oturumu kullanılır.",
       "noDir": "Klasör seçilmedi",
       "choose": "Klasör Seç…",
       "change": "Değiştir…",
@@ -224,17 +223,27 @@
     "geminiConfigHint": "Gemini'yi yapılandırmak için .env biçimini kullanın",
     "form": {
       "agy": {
-        "endpointHelp": "Google'ın varsayılan API'sini kullanmak için boş bırakın. Üçüncü taraf uç noktalar Gemini API'sini ve agy'nin yerleşik Gemini modellerini desteklemelidir.",
+        "endpointHelp": "Google'ın varsayılan API'sini kullanmak için boş bırakın. Yalnızca alan adını veya yol önekini girin; agy /v1beta ya da /v1 ekini kendisi ekler.",
         "modelHelp": "Model listesindeki görünen adı kullanın (Modelleri Getir). Yalnızca bu oturum için geçerlidir.",
-        "keyFieldsHint": "Model, anahtar ve uç nokta yalnızca \"Terminal Aç\" tarafından kullanılır ve Antigravity’nin kendi ayarlarına hiçbir zaman yazılmaz.",
-        "envFile": "Başlatıcı ortam değişkenleri",
-        "envFileHint": "Karttaki \"Terminali Aç\" seçeneği API anahtarını ve adresi yalnızca o agy oturumuna iletir; yerel ayarlara veya kalıcı bir başlatıcıya kaydetmez. macOS/Linux, okunduktan sonra silinen 0600 izinli geçici bir ortam dosyası kullanır. Diğer ortam değişkenleri uygulanmaz.",
-        "configJson": "Model yapılandırması (CC Switch biçimi)",
-        "configJsonHint": "Burada yalnızca model ayarları desteklenir. Diğer Antigravity seçeneklerini agy'de değiştirin; MCP'yi MCP panelinden yönetin.",
+        "keyFieldsHint": "Aşağıda, bu karta geçtikten sonra ~/.gemini/config/config.json dosyasının görünümü var. gateway, models ve caCertPath kartla birlikte değişir ve yukarıdaki seçeneklerden gelir; burada yapılan değişiklikler kaydedilmez. Geri kalan her şey (eklentiler, kullanıcı ayarları, …) agy'nin genel yapılandırmasıdır ve kaydedildikten sonra tüm kartlara uygulanır.",
+        "configJson": "Yapılandırma dosyası (config.json)",
+        "configJsonHint": "agy CLI ve Antigravity masaüstü uygulaması bu dosyayı okur; masaüstü uygulaması yalnızca başlangıçta okuduğundan kaydettikten sonra yeniden başlatın. MCP sunucuları MCP panelinde yönetilir.",
+        "configJsonInvalid": "config.json bir JSON nesnesi olmalıdır",
         "account": "Hesap",
         "accountFollow": "agy'nin mevcut oturum açma hesabını kullan",
         "accountMissing": "Bu bilgisayarda bulunmayan hesap",
-        "accountHelp": "Yeni hesap bağlantısı kaydetmeden önce çalışan Antigravity Desktop ve agy CLI oturumlarını kapatın. Ardından Antigravity uygulamasını yeniden açın. Hesapları Yetkilendirme Merkezinden ekleyin."
+        "accountHelp": "Yeni bir hesap bağlantısı kaydedildiğinde yeni agy oturumları bu hesabı kullanır. Bu karttan terminal açıldığında da bağlı hesaba geçilir. Hesapları Kimlik Doğrulama Merkezi'nden ekleyin.",
+        "protocol": "Protokol",
+        "protocolGenai": "Gemini yerel (genai)",
+        "protocolOpenai": "OpenAI uyumlu (Chat Completions)",
+        "protocolHelp": "agy'nin bu uç noktayı çağırırken kullandığı biçim. Google API'si ve Gemini aktarıcıları için genai'yi, yalnızca /v1/chat/completions destekleyen aktarıcılar için OpenAI uyumlu seçeneğini seçin.",
+        "models": "Model kimlikleri",
+        "modelsHelp": "agy'nin model seçicisi yalnızca bu modelleri gösterir; ilk satır varsayılan modeldir. Boş bırakırsanız agy model listesini bu uç noktadan alır.",
+        "modelsEmpty": "Model yok: agy model listesini bu uç noktadan alır.",
+        "defaultModel": "Varsayılan",
+        "setDefaultModel": "Varsayılan yap",
+        "caCertPath": "CA sertifikası (isteğe bağlı)",
+        "caCertPathHelp": "Uç nokta kendinden imzalı veya kurum içi bir sertifika kullanıyorsa PEM dosyasının yolunu girin."
       },
       "gemini": {
         "model": "Model",
@@ -411,7 +420,8 @@
     "providerResourcesWarning": "Configuration applied, but some provider resources failed to sync",
     "providerResourcesSynced": "Provider resources synced",
     "proxyReasonClaudeDesktop": "Using Claude Desktop local routing mode",
-    "omoVariantCleanupFailed": "Geçiş başarılı, ancak diğer OMO varyantının (OMO / OMO Slim) yapılandırma dosyası silinemedi, bu yüzden OpenCode ikisini birden yükleyebilir; dosyayı OpenCode yapılandırma dizininden elle silin"
+    "omoVariantCleanupFailed": "Geçiş başarılı, ancak diğer OMO varyantının (OMO / OMO Slim) yapılandırma dosyası silinemedi, bu yüzden OpenCode ikisini birden yükleyebilir; dosyayı OpenCode yapılandırma dizininden elle silin",
+    "agyRestartRequired": "Geçiş yapıldı. Yeni agy oturumları hemen kullanır; Antigravity masaüstü uygulamasında geçerli olması için uygulamayı yeniden başlatın"
   },
   "confirm": {
     "deleteProvider": "Sağlayıcıyı Sil",
@@ -3754,7 +3764,7 @@
       "syncTitle": "Beceriler her uygulamaya nasıl ulaşır?",
       "syncAuto": "Otomatik: önce sembolik bağlantı, başarısız olursa kopyala (önerilir)",
       "syncSymlink": "Yalnızca sembolik bağlantı",
-      "syncSymlinkDesc": "Windows'de Geliştirici Modu gerektirir",
+      "syncSymlinkDesc": "Geliştirici Modu kapalı Windows'ta bunun yerine dizin bağlantısı (junction) kullanılır; yönetici izni gerekmez",
       "syncCopy": "Yalnızca kopyala",
       "syncCopyDesc": "Daha fazla disk alanı kullanır; her güncellemeden sonra tekrar kopyalandı",
       "moveHint": "Geçiş, {{count}} Becerilerini yeni konuma taşır."
@@ -6385,9 +6395,7 @@
   "agy": {
     "official": {
       "switched": "「{{name}}」 hesabına geçildi. Antigravity çalışıyorsa değişikliğin geçerli olması için yeniden başlatın.",
-      "switchFailed": "Antigravity hesabı değiştirilemedi",
-      "accountMissing": "Bağlı Antigravity hesabı bu bilgisayarda yok. Yetkilendirme Merkezinden ekleyin veya kartı düzenleyip başka bir hesap seçin.",
-      "accountMissingChip": "Hesap yok"
+      "switchFailed": "Antigravity hesabı değiştirilemedi"
     }
   }
 }

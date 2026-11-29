@@ -192,7 +192,6 @@
       "description": "A terminal opens in the folder you pick and starts {{app}} with \"{{name}}\"'s settings. Usually you'd pick your project folder.",
       "isolationTitle": "This terminal is isolated",
       "isolationBody": "It stays on \"{{name}}\": switching providers in CC Switch later won't affect it, and it won't change the provider CC Switch is currently using.",
-      "isolationBodyAgy": "The key and endpoint of \"{{name}}\" are used only for agy in this terminal, not saved to Antigravity settings or a persistent launcher. macOS/Linux briefly use a 0600 temporary environment file, deleted after reading. Running agy directly in another terminal still uses your Google sign-in.",
       "noDir": "No folder selected",
       "choose": "Choose Folder…",
       "change": "Change…",
@@ -224,17 +223,27 @@
     "geminiConfigHint": "Use .env format to configure Gemini",
     "form": {
       "agy": {
-        "endpointHelp": "Leave empty for Google's default API. Third-party endpoints must support the Gemini API and agy's built-in Gemini models.",
+        "endpointHelp": "Leave empty to use Google's default API. Enter the domain or path prefix only; agy appends /v1beta or /v1 itself.",
         "modelHelp": "Use the display name from the model list (Fetch Models). Applies to that session only.",
-        "keyFieldsHint": "The model, key and endpoint are only used by \"Open Terminal\" and are never written to Antigravity's own settings.",
-        "envFile": "Launcher environment variables",
-        "envFileHint": "Only the API key and endpoint are passed to the agy session opened from this card, not saved to native settings or a persistent launcher. macOS/Linux briefly use a 0600 temporary environment file, deleted after reading. Other environment variables are not applied.",
-        "configJson": "Model configuration (CC Switch format)",
-        "configJsonHint": "Only model settings are supported here. Change other Antigravity options in agy; manage MCP in the MCP panel.",
+        "keyFieldsHint": "Below is ~/.gemini/config/config.json as it will look after switching to this card. gateway, models and caCertPath switch with the card and come from the options above; edits to them here are not saved. Everything else (plugins, user settings, …) is agy's global configuration and applies to every card once saved.",
+        "configJson": "Config file (config.json)",
+        "configJsonHint": "Both the agy CLI and the Antigravity desktop app read this file; the desktop app reads it only at startup, so restart it after saving. MCP servers are managed in the MCP panel.",
+        "configJsonInvalid": "config.json must be a JSON object",
         "account": "Account",
         "accountFollow": "Follow agy's current sign-in",
         "accountMissing": "An account not on this computer",
-        "accountHelp": "Quit running Antigravity Desktop and agy CLI before saving a new bound account. Reopen Antigravity afterwards to use it. Add accounts in Auth Center."
+        "accountHelp": "Saving a new account binding switches the sign-in for new agy sessions. Opening a terminal from this card also switches to its bound account. Add accounts in the Auth Center.",
+        "protocol": "Protocol",
+        "protocolGenai": "Gemini native (genai)",
+        "protocolOpenai": "OpenAI-compatible (Chat Completions)",
+        "protocolHelp": "The format agy uses to call this endpoint. Choose genai for Google's API and Gemini relays; choose OpenAI-compatible for relays that only support /v1/chat/completions.",
+        "models": "Model IDs",
+        "modelsHelp": "agy's model picker shows only these models; the first row is the default. Leave it empty and agy fetches the model list from this endpoint.",
+        "modelsEmpty": "No models: agy fetches the model list from this endpoint.",
+        "defaultModel": "Default",
+        "setDefaultModel": "Make default",
+        "caCertPath": "CA certificate (optional)",
+        "caCertPathHelp": "If the endpoint uses a self-signed or internal certificate, enter the path to its PEM file."
       },
       "gemini": {
         "model": "Model",
@@ -411,7 +420,8 @@
     "proxyReasonClaudeDesktop": "Using Claude Desktop local routing mode",
     "providerResourcesWarning": "Configuration applied, but some provider resources failed to sync",
     "providerResourcesSynced": "Provider resources synced",
-    "omoVariantCleanupFailed": "Switched successfully, but the other OMO variant's config file (OMO / OMO Slim) could not be removed, so OpenCode may load both; delete it from the OpenCode config directory"
+    "omoVariantCleanupFailed": "Switched successfully, but the other OMO variant's config file (OMO / OMO Slim) could not be removed, so OpenCode may load both; delete it from the OpenCode config directory",
+    "agyRestartRequired": "Switched. New agy sessions use it right away; restart the Antigravity desktop app for it to take effect there"
   },
   "confirm": {
     "deleteProvider": "Delete Provider",
@@ -3825,7 +3835,7 @@
       "syncTitle": "How Skills reach each app",
       "syncAuto": "Automatic: symlink first, copy if that fails (recommended)",
       "syncSymlink": "Symlink only",
-      "syncSymlinkDesc": "Requires Developer Mode on Windows",
+      "syncSymlinkDesc": "On Windows without Developer Mode, a directory junction is used instead (no admin rights needed)",
       "syncCopy": "Copy only",
       "syncCopyDesc": "Uses more disk space; copied again after each update",
       "moveHint": "Switching moves {{count}} Skills to the new location."
@@ -6385,9 +6395,7 @@
   "agy": {
     "official": {
       "switched": "Switched to \"{{name}}\". If Antigravity is running, restart it for the change to take effect.",
-      "switchFailed": "Couldn't switch the Antigravity account",
-      "accountMissing": "The bound Antigravity account is not on this computer. Add it in Auth Center or edit this card to choose another.",
-      "accountMissingChip": "Account missing"
+      "switchFailed": "Couldn't switch the Antigravity account"
     }
   }
 }

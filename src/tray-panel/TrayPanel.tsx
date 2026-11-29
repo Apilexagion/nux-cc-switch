@@ -27,6 +27,11 @@ import {
 } from "lucide-react";
 import { AppGlyph } from "@/components/shell/AppGlyph";
 import { ProviderIcon } from "@/components/ProviderIcon";
+import {
+  isLanguage,
+  languageFromLocale,
+  syncDocumentLanguage,
+} from "@/i18n/languages";
 import { cn } from "@/lib/utils";
 import type { AppMode } from "@/types/proxy";
 import {
@@ -325,10 +330,13 @@ function AppRow({
             app.addText
           ) : (
             <>
-              {app.current && `${app.current} · `}
-              <span className={cn("font-medium", MODE_TEXT[app.modeKind])}>
-                {app.mode}
-              </span>
+              {app.current}
+              {app.current && app.mode && " · "}
+              {app.mode && (
+                <span className={cn("font-medium", MODE_TEXT[app.modeKind])}>
+                  {app.mode}
+                </span>
+              )}
             </>
           )}
         </span>
@@ -635,17 +643,22 @@ export function TrayPanel() {
       shownSeq.current = next.seq;
       const request = ++showRequest.current;
       setPanelVisible(true);
-      if (readTab() !== "config") {
-        try {
-          const stored = window.localStorage.getItem(LANGUAGE_KEY);
-          if (stored) {
-            void import("@/i18n").then(({ syncLanguageFromSettings }) =>
-              syncLanguageFromSettings(stored),
-            );
-          }
-        } catch {
-          // 读不到沿用当前语言
+      try {
+        const stored = window.localStorage.getItem(LANGUAGE_KEY);
+        // 配置页文案来自后端，不加载 i18n，页面语言在这里跟主窗口存的语言对齐；
+        // 还没存过语言（首次安装）时和后端托盘文案一样按系统区域选
+        syncDocumentLanguage(
+          isLanguage(stored)
+            ? stored
+            : languageFromLocale(navigator.language ?? ""),
+        );
+        if (stored && readTab() !== "config") {
+          void import("@/i18n").then(({ syncLanguageFromSettings }) =>
+            syncLanguageFromSettings(stored),
+          );
         }
+      } catch {
+        // 读不到沿用当前语言
       }
       setOpenApp(null);
       setQuery("");

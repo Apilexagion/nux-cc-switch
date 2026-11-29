@@ -192,7 +192,6 @@
       "description": "會在你選的目錄裡開啟一個終端機，並用「{{name}}」的設定啟動 {{app}}。一般選你的專案資料夾。",
       "isolationTitle": "這個終端機是隔離的",
       "isolationBody": "它固定使用「{{name}}」，之後在 CC Switch 裡切換供應商不會影響它；它也不會改動 CC Switch 裡正在使用的供應商。",
-      "isolationBodyAgy": "「{{name}}」的 Key 和位址僅用於這個終端機裡的 agy，不寫入 Antigravity 原生設定或常駐啟動器。macOS/Linux 會短暫使用權限為 0600 的臨時環境檔案，讀取後刪除；在其他終端機直接執行 agy 仍使用原有 Google 登入。",
       "noDir": "還沒選目錄",
       "choose": "選擇資料夾…",
       "change": "更換…",
@@ -224,17 +223,27 @@
     "geminiConfigHint": "使用 .env 格式設定 Gemini",
     "form": {
       "agy": {
-        "endpointHelp": "留空用 Google 預設 API。第三方位址須相容 Gemini API，並支援 agy 內建的 Gemini 模型。",
+        "endpointHelp": "留空使用 Google 預設 API。位址填到網域或路徑前綴即可，agy 會自己加上 /v1beta 或 /v1。",
         "modelHelp": "填模型清單裡的顯示名稱，可點「取得模型清單」選擇。只對那次工作階段生效。",
-        "keyFieldsHint": "模型、Key 和位址都只在「開啟終端機」時使用，不寫進 Antigravity 自己的設定。",
-        "envFile": "啟動環境變數",
-        "envFileHint": "從卡片「開啟終端機」啟動時，僅將 API Key 和位址傳給該次 agy 工作階段，不寫入原生設定或常駐啟動器。macOS/Linux 會短暫使用權限為 0600 的臨時環境檔案，讀取後刪除。其他環境變數不會套用。",
-        "configJson": "模型設定（CC Switch 格式）",
-        "configJsonHint": "這裡僅支援模型設定，其他 Antigravity 選項請在 agy 中調整；MCP 在 MCP 面板中管理。",
+        "keyFieldsHint": "下面是切到這張卡之後 ~/.gemini/config/config.json 的樣子。gateway、models、caCertPath 隨卡片切換，由上面的選項決定，在這裡改不會儲存；其餘（外掛、使用者設定等）是 agy 的全域設定，儲存後對所有卡生效。",
+        "configJson": "設定檔（config.json）",
+        "configJsonHint": "agy CLI 和 Antigravity 桌面版都讀這個檔案；桌面版只在啟動時讀，儲存後要重新啟動。MCP 在 MCP 面板中管理。",
+        "configJsonInvalid": "config.json 必須是一個 JSON 物件",
         "account": "帳號",
         "accountFollow": "跟隨 agy 目前登入",
         "accountMissing": "不在這台電腦上的帳號",
-        "accountHelp": "儲存新的綁定帳號前需先退出執行中的 Antigravity 桌面版與 agy CLI；切換後重新開啟 Antigravity 即使用該帳號。帳號在授權中心新增。"
+        "accountHelp": "儲存新的綁定帳號後，新開啟的 agy 會使用它。用這張卡片開啟終端機時也會切回綁定帳號。帳號可在授權中心新增。",
+        "protocol": "協定",
+        "protocolGenai": "Gemini 原生（genai）",
+        "protocolOpenai": "OpenAI 相容（Chat Completions）",
+        "protocolHelp": "agy 用哪種格式請求這個位址。Google 的 API 和 Gemini 中轉選 genai；只支援 /v1/chat/completions 的中轉選 OpenAI 相容。",
+        "models": "模型 ID",
+        "modelsHelp": "agy 的模型選擇器裡只顯示這些模型，第一列是預設模型。留空時 agy 會向這個位址取得模型列表。",
+        "modelsEmpty": "未填模型：agy 會向這個位址取得模型列表。",
+        "defaultModel": "預設",
+        "setDefaultModel": "設為預設",
+        "caCertPath": "CA 憑證（選填）",
+        "caCertPathHelp": "這個位址使用自簽或企業內部憑證時，填 PEM 檔案的路徑。"
       },
       "gemini": {
         "model": "模型",
@@ -411,7 +420,8 @@
     "proxyReasonClaudeDesktop": "使用 Claude Desktop 本機路由模式",
     "providerResourcesWarning": "設定已生效，但部分供應商資源同步失敗",
     "providerResourcesSynced": "供應商資源已同步",
-    "omoVariantCleanupFailed": "切換成功，但未能刪除另一個 OMO 變體（OMO / OMO Slim）的設定檔，OpenCode 可能同時載入兩者；請在 OpenCode 設定目錄中手動刪除它"
+    "omoVariantCleanupFailed": "切換成功，但未能刪除另一個 OMO 變體（OMO / OMO Slim）的設定檔，OpenCode 可能同時載入兩者；請在 OpenCode 設定目錄中手動刪除它",
+    "agyRestartRequired": "切換成功。新開的 agy 立即生效，Antigravity 桌面版重新啟動後生效"
   },
   "confirm": {
     "deleteProvider": "刪除供應商",
@@ -3825,7 +3835,7 @@
       "syncTitle": "同步到各應用的方式",
       "syncAuto": "自動：優先用軟連結，失敗時複製（推薦）",
       "syncSymlink": "只用軟連結",
-      "syncSymlinkDesc": "Windows 需要開啟開發人員模式",
+      "syncSymlinkDesc": "Windows 未開啟開發人員模式時改用目錄連接（junction），不需要系統管理員權限",
       "syncCopy": "只用複製",
       "syncCopyDesc": "佔用更多空間，更新後會重新複製",
       "moveHint": "切換位置會把 {{count}} 個 Skill 移動過去。"
@@ -6385,9 +6395,7 @@
   "agy": {
     "official": {
       "switched": "已切換到「{{name}}」，若 Antigravity 正在執行，重新啟動後生效。",
-      "switchFailed": "切換 Antigravity 帳號失敗",
-      "accountMissing": "綁定的 Antigravity 帳號不在此電腦上，請先在授權中心新增或編輯卡片改選。",
-      "accountMissingChip": "帳號不在本機"
+      "switchFailed": "切換 Antigravity 帳號失敗"
     }
   }
 }
