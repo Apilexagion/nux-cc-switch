@@ -407,3 +407,31 @@ fn unreadable_account_index_cannot_be_atomically_overwritten() {
     assert!(result.is_err());
     assert_eq!(std::fs::read(&path).unwrap(), original);
 }
+
+/// Finishing a login reloads the account file and saves it with the new account.
+/// If the file can't be read, that save must not destroy it: it holds the other
+/// accounts.
+#[tokio::test]
+async fn an_unreadable_account_file_is_kept_instead_of_overwritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    let manager = ClaudeAccountManager::new(tmp.path().to_path_buf());
+    manager.insert_for_test("acc-a:", "a@example.com").await;
+    manager.insert_for_test("acc-b:", "b@example.com").await;
+    let store_path = tmp.path().join(STORE_FILENAME);
+    let mut unreadable = std::fs::read(&store_path).unwrap();
+    unreadable.extend_from_slice(b"\n}");
+    std::fs::write(&store_path, &unreadable).unwrap();
+
+    let (local_id, generation, found) = finishing_fixture(&manager, "broken-existing-accounts");
+    assert!(manager
+        .commit_finished_login(
+            "broken-existing-accounts",
+            generation,
+            &local_id,
+            &found,
+            None
+        )
+        .await
+        .is_err());
+    assert_eq!(std::fs::read(&store_path).unwrap(), unreadable);
+}

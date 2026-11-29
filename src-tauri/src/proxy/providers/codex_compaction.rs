@@ -364,7 +364,7 @@ where
         while let Some(chunk) = stream.next().await {
             match chunk {
                 Ok(bytes) => {
-                    if let Err(error) = sse.push_bytes(&bytes) {
+                    if let Err(error) = sse.try_push_bytes(&bytes) {
                         yield Err(error);
                         return;
                     }

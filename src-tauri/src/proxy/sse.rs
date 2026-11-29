@@ -2,9 +2,9 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use std::io;
 
-/// A single unfinished event may not retain more than the existing response
+/// A single unfinished event may not retain more than the upstream event
 /// budget. This is deliberately not a limit on the length of a healthy stream.
-pub(crate) const MAX_SSE_EVENT_BYTES: usize = super::hyper_client::MAX_RESPONSE_BODY_BYTES;
+pub(crate) const MAX_SSE_EVENT_BYTES: usize = 64 * 1024 * 1024;
 const SSE_INPUT_CHUNK_BYTES: usize = 64 * 1024;
 
 /// Split large transport chunks without copying their bytes. Consumers drain
@@ -161,6 +161,8 @@ pub(crate) struct SseBuffer {
     max_event_bytes: usize,
     event_bytes: usize,
     delimiter_tail: [u8; 2],
+    /// Start of the current unterminated event during bounded framing;
+    /// always `>= consumed` and `<= text.len()`.
     current_event_start: usize,
     max_pending_bytes: Option<usize>,
     skip_delimiter_state: Option<SkipDelimiterState>,
@@ -209,20 +211,57 @@ impl SseBuffer {
 
     /// Append raw bytes; multi-byte characters split across chunks are held
     /// back until complete (see [`append_utf8_safe`]).
-    pub(crate) fn push_bytes(&mut self, mut bytes: &[u8]) -> io::Result<()> {
+    pub(crate) fn push_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.push_bounded_bytes::<false>(bytes, self.max_pending_bytes)
+    }
+
+    /// Append upstream data for a converter. A missing event can change the
+    /// meaning of the response, so the caller must stop the stream on error.
+    pub(crate) fn try_push_bytes(&mut self, bytes: &[u8]) -> io::Result<()> {
+        self.push_bounded_bytes::<true>(bytes, Some(self.max_event_bytes()))
+    }
+
+    /// JSON fallback documents can include blank lines and must fit as a whole.
+    pub(crate) fn check_pending_document_size(&self) -> io::Result<()> {
+        let limit = self.max_event_bytes();
+        if self
+            .pending()
+            .len()
+            .saturating_add(self.utf8_remainder.len())
+            > limit
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("Upstream JSON fallback document exceeds {limit} bytes"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn max_event_bytes(&self) -> usize {
+        self.max_pending_bytes
+            .unwrap_or(self.max_event_bytes)
+            .min(self.max_event_bytes)
+    }
+
+    fn push_bounded_bytes<const FAIL: bool>(
+        &mut self,
+        mut bytes: &[u8],
+        limit: Option<usize>,
+    ) -> io::Result<()> {
         self.check_event_bytes(bytes)?;
         if bytes.is_empty() {
             return Ok(());
         }
         self.compact();
         self.check_append_bytes(bytes.len())?;
-        let Some(max_pending_bytes) = self.max_pending_bytes else {
+        let Some(max_pending_bytes) = limit else {
             append_utf8_safe(&mut self.text, &mut self.utf8_remainder, bytes);
             return self.check_retained_bytes();
         };
 
         while !bytes.is_empty() {
-            if let Some(mut state) = self.skip_delimiter_state {
+            if let Some(mut state) = self.skip_delimiter_state.filter(|_| !FAIL) {
                 match state.advance_until_delimiter(bytes) {
                     Some(next_offset) => {
                         self.skip_delimiter_state = None;
@@ -243,6 +282,9 @@ impl SseBuffer {
             match state.advance_until_delimiter(bytes) {
                 Some(next_offset) => {
                     if self.event_would_overflow(next_offset, max_pending_bytes) {
+                        if FAIL {
+                            return Err(oversized_event(max_pending_bytes));
+                        }
                         self.discard_current_event();
                     } else {
                         append_utf8_safe(
@@ -256,6 +298,9 @@ impl SseBuffer {
                 }
                 None => {
                     if self.event_would_overflow(bytes.len(), max_pending_bytes) {
+                        if FAIL {
+                            return Err(oversized_event(max_pending_bytes));
+                        }
                         self.discard_current_event();
                         self.skip_delimiter_state = Some(state);
                     } else {
@@ -455,6 +500,13 @@ impl SseBuffer {
             self.consumed = 0;
         }
     }
+}
+
+fn oversized_event(limit: usize) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("Upstream SSE event exceeds {limit} bytes"),
+    )
 }
 
 /// Append raw bytes to a UTF-8 `String` buffer, correctly handling multi-byte
@@ -923,6 +975,33 @@ mod tests {
         assert_eq!(sse.dropped_oversized_events(), 1);
         assert!(sse.pending().is_empty());
         assert!(sse.push_bytes(&[b'x'; 24]).is_err());
+    }
+
+    #[test]
+    fn strict_sse_limit_is_per_event_across_chunk_boundaries() {
+        let input = "data: 中\r\n\r\ndata: second\n\n";
+        assert!(input.len() > 14);
+        for split in 0..=input.len() {
+            let mut sse = SseBuffer::with_max_pending_bytes(14);
+            let mut blocks = Vec::new();
+            for chunk in [&input.as_bytes()[..split], &input.as_bytes()[split..]] {
+                sse.try_push_bytes(chunk).unwrap();
+                blocks.extend(drain_blocks(&mut sse));
+            }
+            assert_eq!(blocks, ["data: 中", "data: second"], "split {split}");
+        }
+    }
+
+    #[test]
+    fn strict_json_fallback_limit_counts_the_whole_document() {
+        let mut sse = SseBuffer::with_max_pending_bytes(16);
+        sse.try_push_bytes(b"{\n\n  \"x\": [\n\n").unwrap();
+        sse.check_pending_document_size().unwrap();
+        sse.try_push_bytes(b"1, 2, 3]}\n").unwrap();
+        assert_eq!(
+            sse.check_pending_document_size().unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

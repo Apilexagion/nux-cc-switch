@@ -117,6 +117,8 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
   const readOnly = isReadOnlySession(session);
   const command = canResumeSession(session) ? session.resumeCommand : undefined;
   const deletable = canDeleteSession(session);
+  // 只能在原软件里删的会话：说明去哪里删（与列表项的提示同一来源）
+  const deleteHintKey = nativeDeleteHintKey(session);
 
   const launchLabel = launchTerminal
     ? t("sessionManager.resumeIn", {
@@ -355,19 +357,15 @@ export const SessionReaderHeader = memo(function SessionReaderHeader({
         >
           {t("sessionManager.deleteEllipsis", { defaultValue: "删除…" })}
         </DropdownMenuItem>
-        {!deletable && (readOnly || nativeDeleteHintKey(session)) && (
+        {!deletable && (readOnly || deleteHintKey) && (
           <p className="px-2.5 pb-1.5 text-caption text-fg-2">
             {readOnly
               ? t("sessionManager.subagents.readOnlyHint", {
                   defaultValue: "子代理会话仅供阅读，请在主会话中继续操作",
                 })
-              : t(
-                  nativeDeleteHintKey(session) ??
-                    "sessionManager.mcodeDeleteHint",
-                  {
-                    defaultValue: nativeDeleteHintDefault(session.providerId),
-                  },
-                )}
+              : t(deleteHintKey ?? "sessionManager.mcodeDeleteHint", {
+                  defaultValue: nativeDeleteHintDefault(session.providerId),
+                })}
           </p>
         )}
       </DropdownMenuContent>

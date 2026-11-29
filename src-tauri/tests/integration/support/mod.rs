@@ -73,6 +73,7 @@ pub fn reset_test_fs() {
         ".gemini",
         ".kimi-code",
         ".grok",
+        ".hermes",
         ".config",
         ".minimax",
         ".omp",

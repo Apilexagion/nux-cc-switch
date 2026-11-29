@@ -277,8 +277,12 @@ fn create_anthropic_sse_stream_inner<E: std::error::Error + Send + 'static>(
         while let Some(chunk) = stream.next().await {
             match chunk {
                 Ok(bytes) => {
-                    if let Err(error) = sse.push_bytes(&bytes) {
-                        yield Err(error);
+                    if let Err(error) = sse.try_push_bytes(&bytes) {
+                        let event = json!({
+                            "type": "error",
+                            "error": { "type": "stream_error", "message": error.to_string() },
+                        });
+                        yield Ok(Bytes::from(format!("event: error\ndata: {event}\n\n")));
                         return;
                     }
 

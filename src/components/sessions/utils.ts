@@ -98,6 +98,10 @@ const NATIVE_DELETE_HINTS: Record<
     key: "sessionManager.codebuddyDeleteHint",
     defaultValue: "请在 CodeBuddy Code 中删除",
   },
+  zcode: {
+    key: "sessionManager.zcodeDeleteHint",
+    defaultValue: "请在 ZCode 中删除",
+  },
 };
 
 /** Antigravity 只有 CLI 的会话能在这里删（后端连索引一起清）；IDE（`antigravity/brain`）
