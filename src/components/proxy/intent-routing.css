@@ -19,10 +19,9 @@
 }
 .intent-member {
   display: grid;
-  grid-template-columns: 1.25rem minmax(0, 1fr) minmax(0, 2.15fr) minmax(
-      0,
-      1fr
-    ) var(--intent-actions);
+  grid-template-columns:
+    1.25rem minmax(0, 1fr) minmax(0, 2.15fr) minmax(0, 1fr)
+    var(--intent-actions);
   grid-template-areas: "number provider model option actions";
   gap: 0.5rem;
   align-items: end;

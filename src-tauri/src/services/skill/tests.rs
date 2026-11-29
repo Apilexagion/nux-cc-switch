@@ -2730,13 +2730,14 @@ fn managed_update_deduplicates_shared_native_copies_and_retains_rollback() {
     write_skill(&ssot, "old");
     write_skill(&source, "new");
     SkillService::copy_dir_recursive(&ssot, &native).unwrap();
-    let deployments: Vec<_> = (0..2)
-        .map(|_| {
+    let deployments: Vec<_> = [AppType::Pi, AppType::Omp]
+        .into_iter()
+        .map(|app| {
             let deployment =
-                SkillService::inspect_pi_skill_destination(&ssot, &native, "test-skill")
+                SkillService::inspect_pi_skill_destination(&ssot, &native, "test-skill", &app)
                     .unwrap()
                     .unwrap();
-            (native.clone(), deployment)
+            (native.clone(), deployment, app)
         })
         .collect();
     let result: Result<()> = SkillService::update_managed_skill_files(
@@ -2751,7 +2752,8 @@ fn managed_update_deduplicates_shared_native_copies_and_retains_rollback() {
     assert!(fs::read_to_string(ssot.join("SKILL.md"))
         .unwrap()
         .contains("name: old"));
-    SkillService::ensure_pi_skill_destination_matches(&ssot, &native, "test-skill").unwrap();
+    SkillService::ensure_pi_skill_destination_matches(&ssot, &native, "test-skill", &AppType::Pi)
+        .unwrap();
 
     SkillService::update_managed_skill_files(
         &source,
@@ -2765,7 +2767,8 @@ fn managed_update_deduplicates_shared_native_copies_and_retains_rollback() {
     assert!(fs::read_to_string(native.join("SKILL.md"))
         .unwrap()
         .contains("name: new"));
-    SkillService::ensure_pi_skill_destination_matches(&ssot, &native, "test-skill").unwrap();
+    SkillService::ensure_pi_skill_destination_matches(&ssot, &native, "test-skill", &AppType::Omp)
+        .unwrap();
 }
 
 #[cfg(unix)]

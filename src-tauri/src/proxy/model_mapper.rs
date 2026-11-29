@@ -461,29 +461,15 @@ mod tests {
         );
     }
 
-    fn provider_with_settings(settings: Value) -> Provider {
-        Provider {
-            id: "test".to_string(),
-            name: "Test".to_string(),
-            settings_config: settings,
-            website_url: None,
-            category: None,
-            created_at: None,
-            sort_index: None,
-            notes: None,
-            meta: None,
-            icon: None,
-            icon_color: None,
-            in_failover_queue: false,
-        }
-    }
-
     #[test]
     fn exact_alias_rewrites_codex_auto_review() {
         // 用户真实场景：Codex 内部审批模型 codex-auto-review 改写成真实上游模型。
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "codex-auto-review": "gpt-5.6-sol" }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "codex-auto-review": "gpt-5.6-sol" }
+            }),
+        );
         let body = json!({"model": "codex-auto-review"});
         let (result, original, mapped) = apply_model_mapping(body, &provider);
         assert_eq!(result["model"], "gpt-5.6-sol");
@@ -494,9 +480,12 @@ mod tests {
     #[test]
     fn exact_alias_matches_one_m_suffix_form() {
         // Claude Code 可能发 xxx[1m] 形态，别名按去后缀名字命中同一条。
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "claude-fable-5": "gpt-5.6-sol" }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "claude-fable-5": "gpt-5.6-sol" }
+            }),
+        );
         let body = json!({"model": "claude-fable-5[1m]"});
         let (result, _, mapped) = apply_model_mapping(body, &provider);
         assert_eq!(result["model"], "gpt-5.6-sol");
@@ -506,10 +495,13 @@ mod tests {
     #[test]
     fn exact_alias_takes_priority_over_family_mapping() {
         // 别名优先于 sonnet/opus/haiku 家族映射。
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "claude-sonnet-4-5": "special-model" },
-            "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "family-sonnet" }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "claude-sonnet-4-5": "special-model" },
+                "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "family-sonnet" }
+            }),
+        );
         let body = json!({"model": "claude-sonnet-4-5"});
         let (result, _, mapped) = apply_model_mapping(body, &provider);
         assert_eq!(result["model"], "special-model");
@@ -519,10 +511,13 @@ mod tests {
     #[test]
     fn unaliased_model_falls_through_to_family_mapping() {
         // 未命中别名时，仍走原有家族映射，别名不影响其他模型。
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "codex-auto-review": "gpt-5.6-sol" },
-            "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "family-sonnet" }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "codex-auto-review": "gpt-5.6-sol" },
+                "env": { "ANTHROPIC_DEFAULT_SONNET_MODEL": "family-sonnet" }
+            }),
+        );
         let body = json!({"model": "claude-sonnet-4-5"});
         let (result, _, mapped) = apply_model_mapping(body, &provider);
         assert_eq!(result["model"], "family-sonnet");
@@ -532,9 +527,12 @@ mod tests {
     #[test]
     fn alias_only_provider_has_mapping() {
         // 仅配置别名（Codex 供应商无 env 家族映射）时，映射也必须生效而非空转。
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "codex-auto-review": "gpt-5.6-sol" }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "codex-auto-review": "gpt-5.6-sol" }
+            }),
+        );
         assert!(ModelMapping::from_provider(&provider).has_mapping());
         // 未命中别名且无默认模型 → 原样保留，不误伤主模型。
         let body = json!({"model": "gpt-5.6-sol"});
@@ -545,9 +543,12 @@ mod tests {
 
     #[test]
     fn blank_alias_entries_ignored() {
-        let provider = provider_with_settings(json!({
-            "modelAliases": { "  ": "x", "codex-auto-review": "  " }
-        }));
+        let provider = provider_with_settings(
+            "Test",
+            json!({
+                "modelAliases": { "  ": "x", "codex-auto-review": "  " }
+            }),
+        );
         assert!(!ModelMapping::from_provider(&provider).has_mapping());
     }
 }

@@ -4197,10 +4197,7 @@ pub(crate) async fn refresh_panel_provider_usage(app: &tauri::AppHandle) {
         ) {
             Ok(current_id) => current_id,
             Err(e) => {
-                log::warn!(
-                    "[Tray] 读取{}当前供应商失败: {e}",
-                    app_display_name(app_type)
-                );
+                log::warn!("[Tray] 读取{}当前供应商失败: {e}", app_type.display_name());
                 continue;
             }
         };

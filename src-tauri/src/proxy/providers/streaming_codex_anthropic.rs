@@ -743,7 +743,7 @@ pub(crate) fn create_responses_sse_stream_from_anthropic_with_context<
                     });
                     if let Err(error) = result {
                         if let Some(event) = state.failed_event(error.to_string(), Some("stream_error".to_string())) {
-                            yield Ok(event);
+                            yield Ok((event, false));
                         }
                         return;
                     }

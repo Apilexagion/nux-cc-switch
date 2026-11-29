@@ -105,7 +105,7 @@ describe("useAddProviderMutation", () => {
       const { result } = renderHook(() => useAddProviderMutation("kimi"), {
         wrapper,
       });
-      const provider = await act(async () =>
+      const { provider } = await act(async () =>
         result.current.mutateAsync({
           name: "Kimi native profile",
           providerKey: "kimi-native",
@@ -159,7 +159,7 @@ describe("useAddProviderMutation", () => {
         options: { baseURL: "https://example.com/v1", apiKey: "fixture" },
         models: { "native-model": { name: "Native model" } },
       };
-      const provider = await act(async () =>
+      const { provider } = await act(async () =>
         result.current.mutateAsync({
           name: "DSH native profile",
           providerKey: "dsh-native",
