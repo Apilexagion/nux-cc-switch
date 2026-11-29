@@ -6295,10 +6295,14 @@
     "route_officialPin": "保持已选官方账号",
     "route_sticky": "保持此会话上次成功的供应商",
     "unpreviewed": "预览不可用。我仍要使用原退出流程（可能改写主配置）。",
-    "globalIndex": "全局按需索引",
-    "indexNote": "只发布一个索引，不删除原有技能。若同时直装，请先停用重复的直装项；空选后保存可移除索引。",
-    "alsoDirect": "（也已直装）",
-    "indexSaved": "已保存全局技能索引"
+    "globalIndex": "按需載入",
+    "indexNote": "所選技能會列在 {{app}} 各專案與供應商共用的目錄中。工作相符時，用戶端再讀取該技能的完整說明。",
+    "alsoDirect": "已直接安裝",
+    "directNote": "這項技能也會單獨出現在用戶端。可在「已安裝」中停用直接安裝。",
+    "indexSearch": "搜尋技能名稱或描述",
+    "saveIndex": "儲存至 {{app}}",
+    "removeIndex": "移除索引",
+    "indexSaved": "已儲存 {{app}} 的技能索引"
   },
   "zcode": {
     "addModel": "新增模型",

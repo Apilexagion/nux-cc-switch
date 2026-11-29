@@ -6295,10 +6295,14 @@
     "route_officialPin": "Pinned official account",
     "route_sticky": "Pinned to the last successful session provider",
     "unpreviewed": "Preview is unavailable. Use the original disconnect flow anyway (may rewrite the primary configuration).",
-    "globalIndex": "Global on-demand skill index",
-    "indexNote": "Publish one index without deleting existing skills. Disable duplicate direct installations separately. Save with no selections to remove the index.",
-    "alsoDirect": "(also installed directly)",
-    "indexSaved": "Global skill index saved"
+    "globalIndex": "オンデマンド読み込み",
+    "indexNote": "{{app}} の全プロジェクトとプロバイダーでこの一覧を共有します。クライアントはタスクに合うスキルの説明を必要なときに読み込みます。",
+    "alsoDirect": "直接インストール済み",
+    "directNote": "このスキルはクライアントにも個別に表示されます。直接インストールした項目は「インストール済み」で管理できます。",
+    "indexSearch": "名前または説明でスキルを検索",
+    "saveIndex": "{{app}} に保存",
+    "removeIndex": "索引を削除",
+    "indexSaved": "{{app}} のスキル索引を保存しました"
   },
   "zcode": {
     "addModel": "モデルを追加",

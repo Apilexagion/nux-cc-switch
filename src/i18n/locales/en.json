@@ -6295,10 +6295,14 @@
     "route_officialPin": "Pinned official account",
     "route_sticky": "Pinned to the last successful session provider",
     "unpreviewed": "Preview is unavailable. Use the original disconnect flow anyway (may rewrite the primary configuration).",
-    "globalIndex": "Global on-demand skill index",
-    "indexNote": "Publish one index without deleting existing skills. Disable duplicate direct installations separately. Save with no selections to remove the index.",
-    "alsoDirect": "(also installed directly)",
-    "indexSaved": "Global skill index saved"
+    "globalIndex": "On-demand skills",
+    "indexNote": "All projects and providers in {{app}} share this catalog. The client reads a listed skill’s full instructions when it matches the task.",
+    "alsoDirect": "Also installed directly",
+    "directNote": "This skill also appears separately in the client. Manage its direct installation under Installed.",
+    "indexSearch": "Search skill names or descriptions",
+    "saveIndex": "Save to {{app}}",
+    "removeIndex": "Remove index",
+    "indexSaved": "Skill index saved for {{app}}"
   },
   "zcode": {
     "addModel": "Add Model",

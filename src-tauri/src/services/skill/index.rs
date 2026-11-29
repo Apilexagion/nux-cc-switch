@@ -61,7 +61,19 @@ impl SkillService {
         let state = load_index(app)?;
         let skills = db.get_all_installed_skills()?;
         let direct = Self::get_app_skills_dir(app)?;
-        let choices:Vec<_>=skills.values().map(|s|json!({"id":s.id,"name":s.name,"direct":Self::require_valid_directory(&s.directory).is_ok_and(|d|direct.join(d).exists())})).collect();
+        let choices: Vec<_> = skills
+            .values()
+            .map(|skill| {
+                let installed_directly = Self::require_valid_directory(&skill.directory)
+                    .is_ok_and(|dir| direct.join(dir).exists());
+                json!({
+                    "id": skill.id,
+                    "name": skill.name,
+                    "description": skill.description,
+                    "direct": installed_directly,
+                })
+            })
+            .collect();
         Ok(json!({"ids":state.ids,"choices":choices}))
     }
     pub(crate) fn set_index(db: &Database, app: &AppType, ids: BTreeSet<String>) -> Result<()> {

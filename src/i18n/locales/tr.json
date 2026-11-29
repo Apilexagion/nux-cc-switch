@@ -6295,10 +6295,14 @@
     "route_officialPin": "Pinned official account",
     "route_sticky": "Pinned to the last successful session provider",
     "unpreviewed": "Preview is unavailable. Use the original disconnect flow anyway (may rewrite the primary configuration).",
-    "globalIndex": "Global on-demand skill index",
-    "indexNote": "Publish one index without deleting existing skills. Disable duplicate direct installations separately. Save with no selections to remove the index.",
-    "alsoDirect": "(also installed directly)",
-    "indexSaved": "Global skill index saved"
+    "globalIndex": "İsteğe bağlı beceriler",
+    "indexNote": "{{app}} içindeki tüm projeler ve sağlayıcılar bu kataloğu paylaşır. İstemci bir becerinin tam yönergelerini görevle eşleştiğinde okur.",
+    "alsoDirect": "Doğrudan da yüklü",
+    "directNote": "Bu beceri istemcide ayrıca listelenir. Doğrudan kurulumu Yüklü sekmesinden yönetebilirsiniz.",
+    "indexSearch": "Beceri adı veya açıklaması ara",
+    "saveIndex": "{{app}} için kaydet",
+    "removeIndex": "Dizini kaldır",
+    "indexSaved": "{{app}} için beceri dizini kaydedildi"
   },
   "zcode": {
     "addModel": "Model ekle",

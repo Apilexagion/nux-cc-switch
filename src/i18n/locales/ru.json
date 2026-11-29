@@ -6293,10 +6293,14 @@
     "route_officialPin": "Pinned official account",
     "route_sticky": "Pinned to the last successful session provider",
     "unpreviewed": "Preview is unavailable. Use the original disconnect flow anyway (may rewrite the primary configuration).",
-    "globalIndex": "Global on-demand skill index",
-    "indexNote": "Publish one index without deleting existing skills. Disable duplicate direct installations separately. Save with no selections to remove the index.",
-    "alsoDirect": "(also installed directly)",
-    "indexSaved": "Global skill index saved"
+    "globalIndex": "Навыки по запросу",
+    "indexNote": "Этот каталог общий для всех проектов и провайдеров в {{app}}. Клиент читает полную инструкцию навыка, когда он подходит для задачи.",
+    "alsoDirect": "Также установлен напрямую",
+    "directNote": "Навык также отображается в клиенте отдельно. Управлять прямой установкой можно на вкладке установленных навыков.",
+    "indexSearch": "Поиск по названию или описанию навыка",
+    "saveIndex": "Сохранить для {{app}}",
+    "removeIndex": "Удалить индекс",
+    "indexSaved": "Индекс навыков для {{app}} сохранён"
   },
   "zcode": {
     "addModel": "Добавить модель",

@@ -210,7 +210,12 @@ export interface SkillRepo {
 
 export interface IndexCatalog {
   ids: string[];
-  choices: { id: string; name: string; direct: boolean }[];
+  choices: {
+    id: string;
+    name: string;
+    description?: string | null;
+    direct: boolean;
+  }[];
 }
 export const skillsApi = {
   index(app: "claude" | "codex", ids?: string[]) {

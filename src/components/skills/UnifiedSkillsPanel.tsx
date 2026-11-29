@@ -158,6 +158,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
   const [importOpen, setImportOpen] = useState(false);
   const [restoreOpen, setRestoreOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
+  const [indexOpen, setIndexOpen] = useState(false);
   const [repoManagerOpen, setRepoManagerOpen] = useState(false);
   const [dismissedUnmanaged, setDismissedUnmanaged] = useState<number | null>(
     null,
@@ -224,7 +225,11 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
     updateSkillMutation.isPending ||
     isUpdatingMany;
   const dialogOpen =
-    importOpen || restoreOpen || confirm !== null || repoManagerOpen;
+    importOpen ||
+    restoreOpen ||
+    confirm !== null ||
+    repoManagerOpen ||
+    indexOpen;
   const navigationBlocked = writePending || mutationPending || dialogOpen;
   const interactionBlocked = navigationBlocked || isCheckingUpdates;
   // 外观上的禁用晚 300ms 才出现：点一个格子写得很快时不让整页按钮闪一下变灰。
@@ -947,6 +952,11 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       }
       actions={
         <>
+          <SkillIndexPanel
+            open={indexOpen}
+            onOpenChange={setIndexOpen}
+            disabled={interactionBlocked && !indexOpen}
+          />
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -1359,7 +1369,6 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       {header}
       <div id="main-content" className="flex min-h-0 flex-1 flex-col">
         <div className="shrink-0 px-6 pt-1">{viewTabs}</div>
-        <SkillIndexPanel />
         {/* 两段打开过就一直挂着，切回来不重新加载；不在看的那段只是隐藏 */}
         {discoverMounted && (
           <div

@@ -22,6 +22,7 @@ import type {
   SkillUpdateInfo,
 } from "@/lib/api/skills";
 import { waitForOverlayTransition } from "../utils/overlayTransition";
+import { renderWithQueryClient } from "../utils/testQueryClient";
 
 const m = vi.hoisted(() => ({
   scanUnmanaged: vi.fn(),
@@ -284,6 +285,84 @@ describe("UnifiedSkillsPanel", () => {
   it("distinguishes an empty list from a search miss", async () => {
     renderPanel();
     expect(screen.getByText("skillsPage.emptyTitle")).toBeInTheDocument();
+  });
+
+  describe("on-demand skills", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("loads on open, keeps client drafts separate and saves selections hidden by search", async () => {
+      const choices = [
+        { id: "a", name: "PDF", description: "Read documents", direct: true },
+        { id: "b", name: "Sheets", description: "Edit tables", direct: false },
+      ];
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockImplementation(async (app, ids) => ({
+          ids: ids ?? (app === "codex" ? ["a"] : []),
+          choices,
+        }));
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      expect(index).not.toHaveBeenCalled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      expect(
+        await editor.findByRole("checkbox", { name: "PDF" }),
+      ).toBeChecked();
+      await userEvent.click(editor.getByRole("checkbox", { name: "Sheets" }));
+      await userEvent.click(
+        editor.getByRole("button", { name: "Claude Code" }),
+      );
+      await waitFor(() =>
+        expect(
+          editor.getByRole("checkbox", { name: "Sheets" }),
+        ).not.toBeChecked(),
+      );
+      await userEvent.click(editor.getByRole("button", { name: "Codex" }));
+      await waitFor(() =>
+        expect(editor.getByRole("checkbox", { name: "Sheets" })).toBeChecked(),
+      );
+      await userEvent.type(editor.getByRole("textbox"), "tables");
+      expect(
+        editor.queryByRole("checkbox", { name: "PDF" }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveIndex" }),
+      );
+      await waitFor(() =>
+        expect(index.mock.calls.filter(([, ids]) => ids !== undefined)).toEqual(
+          [["codex", ["a", "b"]]],
+        ),
+      );
+    });
+
+    it("retries a failed read without writing and can remove an index after its last skill was uninstalled", async () => {
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockRejectedValueOnce(new Error("catalog unavailable"))
+        .mockResolvedValueOnce({ ids: ["uninstalled"], choices: [] })
+        .mockResolvedValue({ ids: [], choices: [] });
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      expect(await editor.findByRole("alert")).toHaveTextContent(
+        "catalog unavailable",
+      );
+      await userEvent.click(
+        editor.getByRole("button", { name: "common.retry" }),
+      );
+      const remove = await editor.findByRole("button", {
+        name: "magpiePorts.removeIndex",
+      });
+      expect(index.mock.calls).toEqual([["codex"], ["codex"]]);
+      await userEvent.click(remove);
+      await waitFor(() => expect(index).toHaveBeenCalledWith("codex", []));
+    });
   });
 
   it("shows a search miss with a way into Discover", async () => {
