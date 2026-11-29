@@ -359,6 +359,22 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn explicit_github_url_with_head_uses_default_branch_candidates() {
+    let mut repo = branch_fallback_repo("HEAD");
+    repo.repo_url = Some("https://github.com/acme/skills".into());
+    let (result, attempted) = run_branch_fallback(&repo, |branch| {
+        if branch == "main" {
+            Err(http404_error())
+        } else {
+            Ok(())
+        }
+    })
+    .await;
+    assert_eq!(result.unwrap(), "master");
+    assert_eq!(attempted, ["main", "master"]);
+}
+
+#[tokio::test]
 async fn branch_fallback_keeps_non_404_error_from_main() {
     let repo = branch_fallback_repo("main");
 

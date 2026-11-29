@@ -378,10 +378,11 @@ impl SkillService {
         if !Self::is_default_branch_sentinel(&repo.branch) {
             branches.push(repo.branch.as_str());
         }
-        if repo.repo_url.is_none() && !branches.contains(&"main") {
+        let allow_fallback = repo.repo_url.is_none() || RepoSource::for_repo(repo)?.github;
+        if allow_fallback && !branches.contains(&"main") {
             branches.push("main");
         }
-        if repo.repo_url.is_none() && !branches.contains(&"master") {
+        if allow_fallback && !branches.contains(&"master") {
             branches.push("master");
         }
 

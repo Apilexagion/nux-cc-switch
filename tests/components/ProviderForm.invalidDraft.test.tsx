@@ -38,6 +38,21 @@ vi.mock("@/components/providers/forms/GeminiConfigEditor", () => ({
     />
   ),
 }));
+vi.mock("@/components/providers/forms/AgyConfigEditor", () => ({
+  AgyConfigEditor: ({
+    value,
+    onChange,
+  }: {
+    value: string;
+    onChange: (value: string) => void;
+  }) => (
+    <textarea
+      aria-label="AGY config.json draft"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ),
+}));
 vi.mock("@/components/providers/forms/hooks", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/components/providers/forms/hooks")>();
@@ -86,13 +101,19 @@ describe("provider JSON drafts", () => {
                         GEMINI_MODEL: "m",
                       },
                       config: {},
+                      ...(appId === "agy" ? { liveConfig: {} } : {}),
                     },
             }}
           />
         </QueryClientProvider>,
       );
       const editor = await screen.findByRole("textbox", {
-        name: appId === "codex" ? "Auth JSON draft" : "Settings JSON draft",
+        name:
+          appId === "codex"
+            ? "Auth JSON draft"
+            : appId === "agy"
+              ? "AGY config.json draft"
+              : "Settings JSON draft",
       });
       fireEvent.change(editor, { target: { value: "{" } });
       fireEvent.click(screen.getByRole("button", { name: "save-provider" }));
