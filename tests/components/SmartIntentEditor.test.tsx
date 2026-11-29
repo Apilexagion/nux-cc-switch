@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { SmartIntentEditor } from "@/components/proxy/SmartIntentEditor";
 import { validateSmartGraph } from "@/components/proxy/smartIntentGraph";
@@ -29,6 +29,9 @@ describe("smart intent settings", () => {
     }
     render(<Form />);
     fireEvent.click(screen.getByRole("switch", { name: "smartIntent.title" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "smartIntent.fullEditor" }),
+    );
     fireEvent.change(screen.getByLabelText("smartIntent.groupName"), {
       target: { value: "dev" },
     });
@@ -124,6 +127,9 @@ describe("smart intent settings", () => {
     expect(screen.queryByRole("textbox")).toBeNull();
     fireEvent.click(toggle);
     expect(last?.categories).toHaveLength(2);
+    fireEvent.click(
+      screen.getByRole("button", { name: "smartIntent.fullEditor" }),
+    );
     fireEvent.change(
       screen.getAllByRole("textbox", { name: "smartIntent.model" })[0],
       { target: { value: "cheap-judge" } },
@@ -137,5 +143,68 @@ describe("smart intent settings", () => {
     fireEvent.click(toggle);
     expect(last?.enabled).toBe(false);
     expect(last?.classifiers[0].model).toBe("cheap-judge");
+  });
+  it("copies the daily model into the classifier until a separate classifier is selected", () => {
+    let next: SmartIntentConfig | undefined;
+    function Form() {
+      const [value, setValue] = useState<SmartIntentConfig>();
+      return (
+        <SmartIntentEditor
+          appType="codex"
+          disabled={false}
+          providers={[
+            { id: "a", name: "Card A", settingsConfig: {} },
+            { id: "b", name: "Card B", settingsConfig: {} },
+          ]}
+          value={value}
+          onChange={(v) => {
+            next = v;
+            setValue(v);
+          }}
+        />
+      );
+    }
+    render(<Form />);
+    fireEvent.click(screen.getByRole("switch", { name: "smartIntent.title" }));
+    const daily = within(
+      screen.getByRole("region", { name: "smartIntent.daily" }),
+    );
+    fireEvent.click(daily.getByLabelText("smartIntent.pickAnswer"));
+    fireEvent.change(daily.getByLabelText("smartIntent.provider"), {
+      target: { value: "a" },
+    });
+    fireEvent.change(daily.getByLabelText("smartIntent.model"), {
+      target: { value: "small" },
+    });
+    expect(next?.classifiers[0]).toEqual({
+      providerId: "a",
+      model: "small",
+      protocol: "chat",
+    });
+    const strong = within(
+      screen.getByRole("region", { name: "smartIntent.complex" }),
+    );
+    fireEvent.click(strong.getByLabelText("smartIntent.pickAnswer"));
+    fireEvent.change(strong.getByLabelText("smartIntent.provider"), {
+      target: { value: "b" },
+    });
+    fireEvent.change(strong.getByLabelText("smartIntent.model"), {
+      target: { value: "big" },
+    });
+    fireEvent.change(screen.getByLabelText("smartIntent.preview"), {
+      target: { value: "complex" },
+    });
+    expect(
+      screen.getByText("Card B · big", { selector: "dd" }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "smartIntent.customJudge" }),
+    );
+    fireEvent.change(daily.getByLabelText("smartIntent.model"), {
+      target: { value: "replacement" },
+    });
+    expect(next?.classifiers[0].model).toBe("small");
+    expect(next?.followDaily).toBe(false);
+    expect(next?.categories[0].targets[0].model).toBe("replacement");
   });
 });

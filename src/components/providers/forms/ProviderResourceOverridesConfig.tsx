@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { FileText, Puzzle, ServerCog } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
+import { fieldClass } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -20,11 +20,10 @@ import { skillsApi } from "@/lib/api/skills";
 import type { AppId } from "@/lib/api/types";
 import { cn } from "@/lib/utils";
 import type {
-  McpServer,
   ProviderPromptOverrideMode,
   ProviderResourceOverrides,
 } from "@/types";
-import type { InstalledSkill } from "@/lib/api/skills";
+import { extractErrorMessage } from "@/utils/errorUtils";
 import type { Prompt } from "@/lib/api/prompts";
 
 const EMPTY_PROMPT_VALUE = "__cc_switch_provider_prompt_empty__";
@@ -70,6 +69,7 @@ function OverrideCard({
   onEnabledChange,
   children,
 }: OverrideCardProps) {
+  const { t } = useTranslation();
   return (
     <div className="rounded-lg border border-border/50 bg-muted/20">
       <div className="flex items-start justify-between gap-4 p-4">
@@ -84,9 +84,13 @@ function OverrideCard({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <Label className="text-xs text-muted-foreground">
-            {enabled ? "ON" : "OFF"}
+            {t(enabled ? "common.enabled" : "providerOverrides.inherit")}
           </Label>
-          <Switch checked={enabled} onCheckedChange={onEnabledChange} />
+          <Switch
+            aria-label={title}
+            checked={enabled}
+            onCheckedChange={onEnabledChange}
+          />
         </div>
       </div>
       {enabled && children ? (
@@ -96,48 +100,94 @@ function OverrideCard({
   );
 }
 
-function ResourceChecklist<T extends { id: string; name: string }>({
-  items,
-  selectedIds,
-  emptyLabel,
-  onToggle,
-}: {
-  items: T[];
-  selectedIds: string[];
-  emptyLabel: string;
-  onToggle: (id: string, selected: boolean) => void;
-}) {
-  if (items.length === 0) {
-    return <div className="text-xs text-muted-foreground">{emptyLabel}</div>;
-  }
+type Policy = "inherit" | "on" | "off";
+interface ResourceRow {
+  id: string;
+  name: string;
+  global: boolean;
+}
 
+function ResourcePolicies({
+  items,
+  enabledIds = [],
+  disabledIds = [],
+  onChange,
+}: {
+  items: ResourceRow[];
+  enabledIds?: string[];
+  disabledIds?: string[];
+  onChange: (enabled: string[], disabled: string[]) => void;
+}) {
+  const { t } = useTranslation();
+  if (!items.length)
+    return (
+      <p className="text-caption text-fg-2">
+        {t("providerOverrides.emptyResources")}
+      </p>
+    );
+  const enabledSet = new Set(enabledIds),
+    disabledSet = new Set(disabledIds);
   return (
-    <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+    <ul className="max-h-80 divide-y divide-border overflow-y-auto">
       {items.map((item) => {
-        const checked = selectedIds.includes(item.id);
+        const policy: Policy = disabledSet.has(item.id)
+          ? "off"
+          : enabledSet.has(item.id)
+            ? "on"
+            : "inherit";
+        const effective = policy === "inherit" ? item.global : policy === "on";
         return (
-          <label
+          <li
             key={item.id}
-            className={cn(
-              "flex items-start gap-3 rounded-md border border-border/50 px-3 py-2 cursor-pointer",
-              checked ? "bg-muted/40" : "bg-background/60",
-            )}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
           >
-            <Checkbox
-              checked={checked}
-              onCheckedChange={(next) => onToggle(item.id, Boolean(next))}
-              className="mt-0.5"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="text-sm font-medium break-all">{item.name}</div>
-              <div className="text-xs text-muted-foreground break-all">
-                {item.id}
+            <div className="min-w-32 flex-1">
+              <div className="break-all text-body font-medium" title={item.id}>
+                {item.name}
+              </div>
+              <div className="text-caption text-fg-2">
+                {t(
+                  item.global
+                    ? "providerOverrides.globalOn"
+                    : "providerOverrides.globalOff",
+                )}
               </div>
             </div>
-          </label>
+            <select
+              aria-label={item.name}
+              className={cn(
+                fieldClass,
+                "h-control w-auto max-w-full py-0 text-caption",
+              )}
+              value={policy}
+              onChange={({ target }) => {
+                const on = enabledIds.filter((id) => id !== item.id);
+                const off = disabledIds.filter((id) => id !== item.id);
+                if (target.value === "on") on.push(item.id);
+                if (target.value === "off") off.push(item.id);
+                onChange(on, off);
+              }}
+            >
+              <option value="inherit">{t("providerOverrides.inherit")}</option>
+              <option value="on">{t("providerOverrides.turnOn")}</option>
+              <option value="off">{t("providerOverrides.turnOff")}</option>
+            </select>
+            <span
+              className={cn(
+                "text-caption",
+                effective ? "font-medium text-success-text" : "text-fg-2",
+              )}
+            >
+              {t(
+                effective
+                  ? "providerOverrides.effectiveOn"
+                  : "providerOverrides.effectiveOff",
+              )}
+            </span>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -166,12 +216,22 @@ export function ProviderResourceOverridesConfig({
     [value],
   );
 
-  const { data: mcpData, isLoading: isLoadingMcp } = useQuery({
+  const {
+    data: mcpData,
+    isLoading: isLoadingMcp,
+    error: mcpError,
+    refetch: refetchMcp,
+  } = useQuery({
     queryKey: ["mcp", "all"],
     queryFn: () => mcpApi.getAllServers(),
   });
 
-  const { data: skillsData, isLoading: isLoadingSkills } = useQuery({
+  const {
+    data: skillsData,
+    isLoading: isLoadingSkills,
+    error: skillsError,
+    refetch: refetchSkills,
+  } = useQuery({
     queryKey: ["skills", "installed"],
     queryFn: () => skillsApi.getInstalled(),
   });
@@ -181,58 +241,31 @@ export function ProviderResourceOverridesConfig({
     queryFn: () => promptsApi.getPrompts(appId),
   });
 
-  const availableMcps = useMemo<McpServer[]>(() => {
-    // Pi has no native MCP registry, so it cannot inherit provider-scoped
-    // MCP exclusions even though it shares the common AppId type.
-    if (appId === "pi") return [];
-
-    return Object.values(mcpData ?? {})
-      .filter((server) => server.apps?.[appId] === true)
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [appId, mcpData]);
-
-  // 与后端 AppType::supports_local_proxy 对齐：只有这四个应用按当前供应商投影 MCP。
-  // 累加式客户端和 AGY 的原生 MCP 开关不接受供应商级额外启用。
-  const supportsProviderScopedMcps = [
-    "claude",
-    "codex",
-    "gemini",
-    "grokbuild",
-  ].includes(appId);
-
-  const globallyDisabledMcps = useMemo<McpServer[]>(
-    () =>
-      supportsProviderScopedMcps
-        ? Object.values(mcpData ?? {})
-            .filter((server) => server.apps?.[appId] !== true)
-            .sort((a, b) => a.name.localeCompare(b.name))
-        : [],
-    [appId, mcpData, supportsProviderScopedMcps],
+  // These are the switchable clients whose local resources follow a provider.
+  const supportsOverrides = ["claude", "codex", "gemini", "grokbuild"].includes(
+    appId,
   );
-
-  const availableSkills = useMemo<InstalledSkill[]>(
+  const mcpRows = useMemo(
+    () =>
+      Object.values(mcpData ?? {})
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          global: s.apps?.[appId] === true,
+        }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [mcpData, appId],
+  );
+  const skillRows = useMemo(
     () =>
       (skillsData ?? [])
-        .filter((skill) => skill.apps?.[appId] === true)
+        .map((s) => ({
+          id: s.id,
+          name: s.name,
+          global: s.apps?.[appId] === true,
+        }))
         .sort((a, b) => a.name.localeCompare(b.name)),
-    [appId, skillsData],
-  );
-
-  // Skills 管理里对当前应用关掉的条目：只有这些才需要「单独为该供应商启用」。
-  //
-  // Pi / Claude Desktop 不列：后端 `sync_to_app_for_provider` 对这两个应用直接早退
-  // （它们的 skill 目录由原生形态决定），列出来只会给出一个点了没用的开关。
-  const supportsProviderScopedSkills =
-    appId !== "pi" && appId !== "claude-desktop";
-
-  const globallyDisabledSkills = useMemo<InstalledSkill[]>(
-    () =>
-      supportsProviderScopedSkills
-        ? (skillsData ?? [])
-            .filter((skill) => skill.apps?.[appId] !== true)
-            .sort((a, b) => a.name.localeCompare(b.name))
-        : [],
-    [appId, skillsData, supportsProviderScopedSkills],
+    [skillsData, appId],
   );
 
   const availablePrompts = useMemo<Prompt[]>(
@@ -252,84 +285,6 @@ export function ProviderResourceOverridesConfig({
     onChange(next);
   };
 
-  const updateMcpDisabledIds = (id: string, disabled: boolean) => {
-    const currentIds = resolvedValue.mcp.disabledServerIds ?? [];
-    const nextIds = disabled
-      ? Array.from(new Set([...currentIds, id]))
-      : currentIds.filter((item) => item !== id);
-    updateValue({
-      ...resolvedValue,
-      mcp: {
-        ...resolvedValue.mcp,
-        disabledServerIds: nextIds,
-        enabledServerIds: disabled
-          ? (resolvedValue.mcp.enabledServerIds ?? []).filter(
-              (item) => item !== id,
-            )
-          : (resolvedValue.mcp.enabledServerIds ?? []),
-      },
-    });
-  };
-
-  const updateMcpEnabledIds = (id: string, enabled: boolean) => {
-    const currentIds = resolvedValue.mcp.enabledServerIds ?? [];
-    const nextIds = enabled
-      ? Array.from(new Set([...currentIds, id]))
-      : currentIds.filter((item) => item !== id);
-    updateValue({
-      ...resolvedValue,
-      mcp: {
-        ...resolvedValue.mcp,
-        enabledServerIds: nextIds,
-        disabledServerIds: enabled
-          ? (resolvedValue.mcp.disabledServerIds ?? []).filter(
-              (item) => item !== id,
-            )
-          : (resolvedValue.mcp.disabledServerIds ?? []),
-      },
-    });
-  };
-
-  // 禁用名单与启用名单互斥：后端同 ID 冲突时以禁用为准，若界面允许两边都留着，
-  // 用户会看到勾选了「为此供应商启用」却依旧不加载的假状态。
-  const updateSkillDisabledIds = (id: string, disabled: boolean) => {
-    const currentIds = resolvedValue.skills.disabledSkillIds ?? [];
-    const nextIds = disabled
-      ? Array.from(new Set([...currentIds, id]))
-      : currentIds.filter((item) => item !== id);
-    updateValue({
-      ...resolvedValue,
-      skills: {
-        ...resolvedValue.skills,
-        disabledSkillIds: nextIds,
-        enabledSkillIds: disabled
-          ? (resolvedValue.skills.enabledSkillIds ?? []).filter(
-              (item) => item !== id,
-            )
-          : (resolvedValue.skills.enabledSkillIds ?? []),
-      },
-    });
-  };
-
-  const updateSkillEnabledIds = (id: string, enabled: boolean) => {
-    const currentIds = resolvedValue.skills.enabledSkillIds ?? [];
-    const nextIds = enabled
-      ? Array.from(new Set([...currentIds, id]))
-      : currentIds.filter((item) => item !== id);
-    updateValue({
-      ...resolvedValue,
-      skills: {
-        ...resolvedValue.skills,
-        enabledSkillIds: nextIds,
-        disabledSkillIds: enabled
-          ? (resolvedValue.skills.disabledSkillIds ?? []).filter(
-              (item) => item !== id,
-            )
-          : (resolvedValue.skills.disabledSkillIds ?? []),
-      },
-    });
-  };
-
   const loadingLabel = t("common.loading", { defaultValue: "加载中..." });
 
   return (
@@ -341,170 +296,95 @@ export function ProviderResourceOverridesConfig({
           })}
         </div>
         <p className="text-xs text-muted-foreground leading-5">
-          {t("providerOverrides.description", {
+          {t("providerOverrides.scope", {
             defaultValue:
-              "关闭覆盖时沿用当前应用的全局 MCP / Skill / Prompt 设置；开启后只对这个供应商生效。",
+              "当此供应商是客户端的主供应商时应用这些设置。智能分流沿用客户端已加载的资源。",
           })}
         </p>
       </div>
 
-      <OverrideCard
-        icon={<ServerCog className="h-4 w-4" />}
-        title={t("providerOverrides.mcpTitle", {
-          defaultValue: "MCP 覆盖",
-        })}
-        description={
-          supportsProviderScopedMcps
-            ? t("providerOverrides.mcpDescriptionWithEnableList", {
-                defaultValue:
-                  "基于全局启用列表，额外禁用这个供应商不应加载的 MCP；也可以单独打开 MCP 管理里已关闭的 MCP。",
+      {supportsOverrides && (
+        <>
+          <OverrideCard
+            icon={<ServerCog className="h-4 w-4" />}
+            title={t("providerOverrides.mcpTitle")}
+            description={t("providerOverrides.mcpScope")}
+            enabled={resolvedValue.mcp.enabled}
+            onEnabledChange={(enabled) =>
+              updateValue({
+                ...resolvedValue,
+                mcp: { ...resolvedValue.mcp, enabled },
               })
-            : t("providerOverrides.mcpDescription", {
-                defaultValue:
-                  "基于全局启用列表，额外禁用这个供应商不应加载的 MCP。",
-              })
-        }
-        enabled={resolvedValue.mcp.enabled}
-        onEnabledChange={(enabled) =>
-          updateValue({
-            ...resolvedValue,
-            mcp: {
-              ...resolvedValue.mcp,
-              enabled,
-            },
-          })
-        }
-      >
-        <div className="mb-3 flex items-center gap-2">
-          <Badge variant="outline">
-            {t("providerOverrides.globalEnabledCount", {
-              defaultValue: "全局已启用 {{count}} 项",
-              count: availableMcps.length,
-            })}
-          </Badge>
-          <span className="text-xs text-muted-foreground">
-            {t("providerOverrides.checkedMeansDisabled", {
-              defaultValue: "勾选表示对此供应商禁用",
-            })}
-          </span>
-        </div>
-        {isLoadingMcp ? (
-          <div className="text-xs text-muted-foreground">{loadingLabel}</div>
-        ) : (
-          <div className="space-y-4">
-            <ResourceChecklist
-              items={availableMcps}
-              selectedIds={resolvedValue.mcp.disabledServerIds ?? []}
-              emptyLabel={t("providerOverrides.noMcp", {
-                defaultValue: "当前应用还没有启用任何全局 MCP。",
-              })}
-              onToggle={updateMcpDisabledIds}
-            />
-            {supportsProviderScopedMcps ? (
-              <div className="border-t border-border/50 pt-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <Badge variant="outline">
-                    {t("providerOverrides.globalDisabledCount", {
-                      defaultValue: "全局已关闭 {{count}} 项",
-                      count: globallyDisabledMcps.length,
-                    })}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {t("providerOverrides.checkedMeansEnabled", {
-                      defaultValue: "勾选表示只为此供应商启用",
-                    })}
-                  </span>
-                </div>
-                <ResourceChecklist
-                  items={globallyDisabledMcps}
-                  selectedIds={resolvedValue.mcp.enabledServerIds ?? []}
-                  emptyLabel={t("providerOverrides.noDisabledMcp", {
-                    defaultValue: "MCP 管理里没有对当前应用关闭的 MCP。",
-                  })}
-                  onToggle={updateMcpEnabledIds}
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
-      </OverrideCard>
-
-      <OverrideCard
-        icon={<Puzzle className="h-4 w-4" />}
-        title={t("providerOverrides.skillTitle", {
-          defaultValue: "Skill 覆盖",
-        })}
-        description={t("providerOverrides.skillDescription", {
-          defaultValue:
-            "基于全局启用列表，额外禁用这个供应商不应加载的 Skill；也可以单独打开 Skills 管理里已关闭的 Skill。",
-        })}
-        enabled={resolvedValue.skills.enabled}
-        onEnabledChange={(enabled) =>
-          updateValue({
-            ...resolvedValue,
-            skills: {
-              ...resolvedValue.skills,
-              enabled,
-            },
-          })
-        }
-      >
-        {isLoadingSkills ? (
-          <div className="text-xs text-muted-foreground">{loadingLabel}</div>
-        ) : (
-          <div className="space-y-4">
-            <div>
-              <div className="mb-3 flex items-center gap-2">
-                <Badge variant="outline">
-                  {t("providerOverrides.globalEnabledCount", {
-                    defaultValue: "全局已启用 {{count}} 项",
-                    count: availableSkills.length,
-                  })}
-                </Badge>
-                <span className="text-xs text-muted-foreground">
-                  {t("providerOverrides.checkedMeansDisabled", {
-                    defaultValue: "勾选表示对此供应商禁用",
-                  })}
-                </span>
-              </div>
-              <ResourceChecklist
-                items={availableSkills}
-                selectedIds={resolvedValue.skills.disabledSkillIds ?? []}
-                emptyLabel={t("providerOverrides.noSkill", {
-                  defaultValue: "当前应用还没有启用任何全局 Skill。",
-                })}
-                onToggle={updateSkillDisabledIds}
+            }
+          >
+            {isLoadingMcp ? (
+              <p>{loadingLabel}</p>
+            ) : mcpError ? (
+              <p role="alert">
+                {extractErrorMessage(mcpError) || t("common.error")}{" "}
+                <button type="button" onClick={() => void refetchMcp()}>
+                  {t("common.retry")}
+                </button>
+              </p>
+            ) : (
+              <ResourcePolicies
+                items={mcpRows}
+                enabledIds={resolvedValue.mcp.enabledServerIds}
+                disabledIds={resolvedValue.mcp.disabledServerIds}
+                onChange={(enabledServerIds, disabledServerIds) =>
+                  updateValue({
+                    ...resolvedValue,
+                    mcp: {
+                      ...resolvedValue.mcp,
+                      enabledServerIds,
+                      disabledServerIds,
+                    },
+                  })
+                }
               />
-            </div>
-
-            {supportsProviderScopedSkills ? (
-              <div className="border-t border-border/50 pt-4">
-                <div className="mb-3 flex items-center gap-2">
-                  <Badge variant="outline">
-                    {t("providerOverrides.globalDisabledCount", {
-                      defaultValue: "全局已关闭 {{count}} 项",
-                      count: globallyDisabledSkills.length,
-                    })}
-                  </Badge>
-                  <span className="text-xs text-muted-foreground">
-                    {t("providerOverrides.checkedMeansEnabled", {
-                      defaultValue: "勾选表示只为此供应商启用",
-                    })}
-                  </span>
-                </div>
-                <ResourceChecklist
-                  items={globallyDisabledSkills}
-                  selectedIds={resolvedValue.skills.enabledSkillIds ?? []}
-                  emptyLabel={t("providerOverrides.noDisabledSkill", {
-                    defaultValue: "Skills 管理里没有对当前应用关闭的 Skill。",
-                  })}
-                  onToggle={updateSkillEnabledIds}
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
-      </OverrideCard>
+            )}
+          </OverrideCard>
+          <OverrideCard
+            icon={<Puzzle className="h-4 w-4" />}
+            title={t("providerOverrides.skillTitle")}
+            description={t("providerOverrides.directScope")}
+            enabled={resolvedValue.skills.enabled}
+            onEnabledChange={(enabled) =>
+              updateValue({
+                ...resolvedValue,
+                skills: { ...resolvedValue.skills, enabled },
+              })
+            }
+          >
+            {isLoadingSkills ? (
+              <p>{loadingLabel}</p>
+            ) : skillsError ? (
+              <p role="alert">
+                {extractErrorMessage(skillsError) || t("common.error")}{" "}
+                <button type="button" onClick={() => void refetchSkills()}>
+                  {t("common.retry")}
+                </button>
+              </p>
+            ) : (
+              <ResourcePolicies
+                items={skillRows}
+                enabledIds={resolvedValue.skills.enabledSkillIds}
+                disabledIds={resolvedValue.skills.disabledSkillIds}
+                onChange={(enabledSkillIds, disabledSkillIds) =>
+                  updateValue({
+                    ...resolvedValue,
+                    skills: {
+                      ...resolvedValue.skills,
+                      enabledSkillIds,
+                      disabledSkillIds,
+                    },
+                  })
+                }
+              />
+            )}
+          </OverrideCard>
+        </>
+      )}
 
       <OverrideCard
         icon={<FileText className="h-4 w-4" />}

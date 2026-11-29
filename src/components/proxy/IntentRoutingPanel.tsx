@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/select";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { toast } from "@/lib/toast";
+import { extractErrorMessage } from "@/utils/errorUtils";
 import { proxyApi } from "@/lib/api/proxy";
 import type { AppId } from "@/lib/api";
 import type { Provider } from "@/types";
@@ -66,12 +67,20 @@ export interface IntentRoutingPanelProps {
  * 未命中 / 关闭 / 目标 provider 不存在 → 原样走默认路由，零行为变化。
  */
 export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
+  return <IntentRoutingForm key={appType} appType={appType} />;
+}
+
+function IntentRoutingForm({ appType }: IntentRoutingPanelProps) {
   const { t } = useTranslation();
   const [enabled, setEnabled] = useState(false);
   const [rules, setRules] = useState<IntentRule[]>([]);
   const [smart, setSmart] = useState<SmartIntentConfig>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [saved, setSaved] = useState("");
+  const formRef = useRef<HTMLDivElement>(null);
 
   const { data: providersData } = useProvidersQuery(appType);
   const providers = useMemo(
@@ -82,6 +91,7 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError("");
     proxyApi
       .getIntentRoutingConfig(appType)
       .then((cfg) => {
@@ -89,9 +99,10 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
         setEnabled(cfg.enabled);
         setRules(cfg.rules ?? []);
         setSmart(cfg.smart);
+        setSaved(JSON.stringify([cfg.enabled, cfg.rules ?? [], cfg.smart]));
       })
-      .catch(() => {
-        /* 读取失败保持默认（关闭 + 空规则） */
+      .catch((error: unknown) => {
+        if (active) setLoadError(extractErrorMessage(error) || String(error));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -99,9 +110,11 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
     return () => {
       active = false;
     };
-  }, [appType]);
+  }, [appType, revision]);
 
-  const busy = loading || saving;
+  const busy = loading || saving || Boolean(loadError);
+  const dirty =
+    saved !== "" && saved !== JSON.stringify([enabled, rules, smart]);
 
   const updateRule = (i: number, patch: Partial<IntentRule>) =>
     setRules((rows) =>
@@ -120,7 +133,7 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
   };
 
   const handleSave = async () => {
-    if (saving) return;
+    if (busy) return;
     if (enabled && smart?.enabled) {
       const error = validateSmartGraph(
         smart,
@@ -128,6 +141,14 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
       );
       if (error) {
         toast.error(t(`smartIntent.${error}`));
+        const field = formRef.current?.querySelector<HTMLElement>(
+          '[data-smart-invalid="true"]',
+        );
+        if (field) {
+          const details = field.closest("details");
+          if (details) details.open = true;
+          field.focus();
+        }
         return;
       }
     }
@@ -144,6 +165,8 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
     setSaving(true);
     try {
       await proxyApi.setIntentRoutingConfig(appType, cfg);
+      setRules(cleaned);
+      setSaved(JSON.stringify([enabled, cleaned, smart]));
       toast.success(t("proxy.intentRouting.saved", "意图路由已保存"), {
         closeButton: true,
       });
@@ -156,8 +179,23 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
     }
   };
 
+  if (loadError)
+    return (
+      <div role="alert" className="space-y-2 text-body text-danger-text">
+        {loadError}
+        <Button
+          type="button"
+          variant="neutral"
+          size="compact"
+          onClick={() => setRevision((v) => v + 1)}
+        >
+          {t("common.retry")}
+        </Button>
+      </div>
+    );
+
   return (
-    <div className="min-w-0 space-y-4">
+    <div ref={formRef} className="min-w-0 space-y-4">
       <label className="flex items-center justify-between gap-3">
         <span className="text-sm font-medium">
           {t("proxy.intentRouting.title", "意图路由")}
@@ -169,6 +207,22 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
           disabled={busy}
         />
       </label>
+      {["claude", "codex", "gemini"].includes(appType) && (
+        <>
+          <p className="text-caption text-fg-2">{t("smartIntent.priority")}</p>
+          <SmartIntentEditor
+            appType={appType}
+            providers={providers}
+            value={smart}
+            onChange={(next) => {
+              if (!smart?.enabled && next.enabled) setEnabled(true);
+              setSmart(next);
+            }}
+            routingEnabled={enabled}
+            disabled={busy}
+          />
+        </>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium text-fg-1">
@@ -204,16 +258,12 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
         </div>
       )}
 
-      {["claude", "codex", "gemini"].includes(appType) && (
-        <SmartIntentEditor
-          appType={appType}
-          providers={providers}
-          value={smart}
-          onChange={setSmart}
-          disabled={busy}
-        />
-      )}
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {dirty && (
+          <span role="status" className="text-caption text-fg-2">
+            {t("smartIntent.unsaved")}
+          </span>
+        )}
         <Button
           variant="solid"
           size="regular"

@@ -61,6 +61,9 @@ pub enum Tier {
 #[serde(rename_all = "camelCase", default)]
 pub struct SmartConfig {
     pub enabled: bool,
+    /// Editor preference only. Routing always uses the explicit classifiers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub follow_daily: Option<bool>,
     pub classifiers: Vec<Target>,
     pub categories: Vec<Category>,
     pub prompt: String,
@@ -82,6 +85,7 @@ impl Default for SmartConfig {
     fn default() -> Self {
         Self {
             enabled: false,
+            follow_daily: None,
             classifiers: Vec::new(),
             categories: Vec::new(),
             prompt: String::new(),
