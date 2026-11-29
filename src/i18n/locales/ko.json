@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "전역 색인에 포함",
+    "indexCell": "{{name}} · {{app}}의 전역 색인에 포함되어 직접 설치가 일시 중지됨",
+    "indexOverrideHint": "이 클라이언트의 색인에서 제거하면 공급자 설정이 적용됩니다",
+    "sharedIndex": "같은 스킬 폴더를 사용하는 클라이언트: {{apps}}",
+    "copyIndex": "다른 클라이언트에 동기화",
+    "copyIndexHint": "저장하면 선택한 클라이언트의 목록을 현재 선택으로 교체합니다. 이후 개별 편집할 수 있습니다.",
+    "saveAndCopy": "저장하고 클라이언트 {{count}}개에 동기화",
     "route_smartIntent": "Smart intent routing",
     "carry": "{{target}}에서 복사본 이어가기",
     "copied": "Created a new session; the original is unchanged",
@@ -6338,7 +6345,7 @@
     "globalIndex": "필요할 때 불러오기",
     "indexNote": "{{app}}의 모든 프로젝트와 공급자가 이 목록을 공유합니다. 클라이언트는 작업에 맞는 스킬의 전체 설명을 필요할 때 읽습니다.",
     "alsoDirect": "직접 설치됨",
-    "directNote": "이 스킬은 클라이언트에도 별도로 표시됩니다. 직접 설치한 항목은 설치됨 탭에서 관리할 수 있습니다.",
+    "directNote": "색인에 추가하면 관리되는 직접 설치가 일시 중지되고 제거하면 기존 설정이 복원됩니다.",
     "indexSearch": "스킬 이름이나 설명 검색",
     "saveIndex": "{{app}}에 저장",
     "removeIndex": "색인 삭제",

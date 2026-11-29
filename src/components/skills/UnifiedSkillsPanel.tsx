@@ -6,6 +6,7 @@ import { useDelayedFlag } from "@/hooks/useDelayedFlag";
 import { useTranslation } from "react-i18next";
 import {
   ArrowUpCircle,
+  BookOpen,
   Check,
   ChevronDown,
   Loader2,
@@ -329,7 +330,9 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
   }, [installedSkills]);
 
   const enabledCount = (skill: InstalledSkill) =>
-    APP_IDS_WITH.skills.filter((app) => skill.apps[app]).length;
+    APP_IDS_WITH.skills.filter(
+      (app) => skill.apps[app] || skill.indexedApps?.includes(app),
+    ).length;
 
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase();
   const filteredSkills = useMemo(() => {
@@ -338,7 +341,7 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
       if (statusFilter === "none" && enabledCount(skill) > 0) return false;
       if (statusFilter.startsWith("app:")) {
         const app = statusFilter.slice(4) as AppId;
-        if (!skill.apps[app]) return false;
+        if (!skill.apps[app] && !skill.indexedApps?.includes(app)) return false;
       }
       if (sourceFilter !== "all" && sourceKey(skill) !== sourceFilter) {
         return false;
@@ -518,7 +521,11 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
 
   const handleColumnBulk = (app: AppId, enabled: boolean) => {
     const ids = scope.rows
-      .filter((skill) => Boolean(skill.apps[app]) !== enabled)
+      .filter(
+        (skill) =>
+          !skill.indexedApps?.includes(app) &&
+          Boolean(skill.apps[app]) !== enabled,
+      )
       .map((skill) => skill.id);
     if (ids.length === 0) return;
     void bulkToggle(ids, app, enabled, {
@@ -528,7 +535,13 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
   };
 
   const handleSelectionToggle = (app: AppId, enabled: boolean) => {
-    const chosen = installedSkills.filter((skill) => selected.has(skill.id));
+    const chosen = installedSkills.filter(
+      (skill) => selected.has(skill.id) && !skill.indexedApps?.includes(app),
+    );
+    if (!chosen.length) {
+      toast.info(t("magpiePorts.indexManaged"));
+      return;
+    }
     const ids = chosen
       .filter((skill) => Boolean(skill.apps[app]) !== enabled)
       .map((skill) => skill.id);
@@ -1184,7 +1197,10 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
               <div className="flex shrink-0">
                 {appIds.map((app) => {
                   const isPi = app === "pi";
-                  const onInScope = scope.rows.filter(
+                  const editableRows = scope.rows.filter(
+                    (skill) => !skill.indexedApps?.includes(app),
+                  );
+                  const onInScope = editableRows.filter(
                     (skill) => skill.apps[app],
                   ).length;
                   const appFilter: StatusFilter = `app:${app}`;
@@ -1193,14 +1209,16 @@ const UnifiedSkillsPanel: React.FC<UnifiedSkillsPanelProps> = ({
                       key={app}
                       app={app}
                       enabledCount={
-                        installedSkills.filter((skill) => skill.apps[app])
-                          .length
+                        installedSkills.filter(
+                          (skill) =>
+                            skill.apps[app] || skill.indexedApps?.includes(app),
+                        ).length
                       }
                       totalCount={nInstalled}
-                      scopeTotal={scope.rows.length}
+                      scopeTotal={editableRows.length}
                       scopeEnabled={onInScope}
                       scopeFailed={
-                        scope.rows.filter(
+                        editableRows.filter(
                           (skill) => fails[failKey(skill.id, app)],
                         ).length
                       }
@@ -1853,7 +1871,9 @@ function InstalledRow({
   onUninstall,
 }: InstalledRowProps) {
   const { t } = useTranslation();
-  const enabled = APP_IDS_WITH.skills.some((app) => skill.apps[app]);
+  const enabled =
+    Boolean(skill.indexedApps?.length) ||
+    APP_IDS_WITH.skills.some((app) => skill.apps[app]);
   const failedApp = appIds.find((app) => fails[failKey(skill.id, app)]);
   const failure = failedApp ? fails[failKey(skill.id, failedApp)] : undefined;
   const failId = `sk-fail-${skill.id}`;
@@ -1939,6 +1959,15 @@ function InstalledRow({
                 </button>
               </HoverTip>
             )}
+            {!!skill.indexedApps?.length && (
+              <span
+                title={skill.indexedApps
+                  .map((a) => APP_DISPLAY_NAME[a])
+                  .join(", ")}
+              >
+                <NeutralBadge>{t("magpiePorts.indexManaged")}</NeutralBadge>
+              </span>
+            )}
             {!enabled && <NeutralBadge>{t("mcpPage.notEnabled")}</NeutralBadge>}
           </div>
           {/* 写入失败时整行第二行换成失败原因：接在描述后面会先被截掉 */}
@@ -1979,6 +2008,29 @@ function InstalledRow({
       </div>
       <div className="flex shrink-0">
         {appIds.map((app) => {
+          if (skill.indexedApps?.includes(app)) {
+            const label = t("magpiePorts.indexCell", {
+              app: APP_DISPLAY_NAME[app],
+              name: skill.name,
+            });
+            return (
+              <span
+                key={app}
+                className="flex w-9 shrink-0 items-center justify-center"
+              >
+                <HoverTip content={label}>
+                  <span
+                    tabIndex={0}
+                    role="img"
+                    aria-label={label}
+                    className="inline-flex size-7 items-center justify-center rounded-control text-route-text"
+                  >
+                    <BookOpen aria-hidden="true" className="size-4" />
+                  </span>
+                </HoverTip>
+              </span>
+            );
+          }
           const fail = fails[failKey(skill.id, app)];
           const on = Boolean(skill.apps[app]);
           const state = fail ? "fail" : on ? "on" : "off";

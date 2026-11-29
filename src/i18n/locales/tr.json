@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "Genel dizinde",
+    "indexCell": "{{name}} · {{app}} genel dizininde; doğrudan kurulum duraklatıldı",
+    "indexOverrideHint": "Sağlayıcı ayarına dönmek için bu istemcinin dizininden kaldırın",
+    "sharedIndex": "Bu beceri klasörünü paylaşan istemciler: {{apps}}",
+    "copyIndex": "Diğer istemcilere eşitle",
+    "copyIndexHint": "Kaydettiğinizde seçilen istemcilerin listeleri bu seçimle değiştirilir. Sonra ayrı ayrı düzenlenebilir.",
+    "saveAndCopy": "Kaydet ve {{count}} istemciye eşitle",
     "route_smartIntent": "Smart intent routing",
     "carry": "Kopyaya {{target}} ile devam et",
     "copied": "Created a new session; the original is unchanged",
@@ -6338,7 +6345,7 @@
     "globalIndex": "İsteğe bağlı beceriler",
     "indexNote": "{{app}} içindeki tüm projeler ve sağlayıcılar bu kataloğu paylaşır. İstemci bir becerinin tam yönergelerini görevle eşleştiğinde okur.",
     "alsoDirect": "Doğrudan da yüklü",
-    "directNote": "Bu beceri istemcide ayrıca listelenir. Doğrudan kurulumu Yüklü sekmesinden yönetebilirsiniz.",
+    "directNote": "Dizine ekleme yönetilen doğrudan kurulumu duraklatır. Kaldırıldığında önceki tercih uygulanır.",
     "indexSearch": "Beceri adı veya açıklaması ara",
     "saveIndex": "{{app}} için kaydet",
     "removeIndex": "Dizini kaldır",

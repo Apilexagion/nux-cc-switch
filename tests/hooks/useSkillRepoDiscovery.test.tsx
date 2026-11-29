@@ -250,7 +250,10 @@ describe("repo mutation races", () => {
       resolveOld({ skills: [skill("old", "gone", "stale")], failures: [] });
       await Promise.resolve();
     });
-    expect(readLocalCache("skills.discoverable.v1")).toEqual(fresh);
+    expect(readLocalCache("skills.discoverable.v1")).toMatchObject({
+      ...fresh,
+      repoConfig: expect.any(String),
+    });
     expect(queryClient.getQueryData(DISCOVERABLE)).toEqual(fresh);
     queryClient.clear();
   });
@@ -268,7 +271,10 @@ describe("repo mutation races", () => {
       await remove.result.current.mutateAsync({ owner: "a", name: "one" });
     });
     await vi.waitFor(() =>
-      expect(readLocalCache("skills.discoverable.v1")).toEqual(fresh),
+      expect(readLocalCache("skills.discoverable.v1")).toMatchObject({
+        ...fresh,
+        repoConfig: expect.any(String),
+      }),
     );
     expect(queryClient.getQueryData(DISCOVERABLE)).toEqual(fresh);
     queryClient.clear();

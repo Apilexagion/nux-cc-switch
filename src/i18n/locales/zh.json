@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "已在全局索引",
+    "indexCell": "{{name}} · {{app}} 已在全局索引，直装暂停",
+    "indexOverrideHint": "从此客户端索引移除后恢复供应商设置",
+    "sharedIndex": "共用此 Skills 目录的客户端：{{apps}}",
+    "copyIndex": "同步到其他客户端",
+    "copyIndexHint": "保存时将用当前名单替换选中客户端的名单。各客户端之后仍可分别修改。",
+    "saveAndCopy": "保存并同步到 {{count}} 个客户端",
     "route_smartIntent": "智能意图分流",
     "carry": "复制到 {{target}} 继续",
     "copied": "已另建目标会话，原会话未改动",
@@ -6338,7 +6345,7 @@
     "globalIndex": "按需加载",
     "indexNote": "所选技能列在 {{app}} 各项目和供应商共用的目录中。任务匹配时，客户端再读取该技能的完整说明。",
     "alsoDirect": "已直装",
-    "directNote": "这项技能也会单独出现在客户端。可在「已安装」中停用直装。",
+    "directNote": "加入索引后暂停受管理的直装，移出后恢复直装偏好。",
     "indexSearch": "搜索技能名称或描述",
     "saveIndex": "保存到 {{app}}",
     "removeIndex": "移除索引",

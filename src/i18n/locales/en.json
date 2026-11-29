@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "In global index",
+    "indexCell": "{{name}} · {{app}} uses the global index; direct installation is paused",
+    "indexOverrideHint": "Remove from this client’s index to resume the provider setting",
+    "sharedIndex": "Clients sharing this skills directory: {{apps}}",
+    "copyIndex": "Sync to other clients",
+    "copyIndexHint": "Saving replaces the selected clients’ lists with this selection. Each client can be edited independently afterward.",
+    "saveAndCopy": "Save and sync to {{count}} clients",
     "route_smartIntent": "Smart intent routing",
     "carry": "Continue a copy in {{target}}",
     "copied": "Created a new session; the original is unchanged",
@@ -6338,7 +6345,7 @@
     "globalIndex": "On-demand skills",
     "indexNote": "All projects and providers in {{app}} share this catalog. The client reads a listed skill’s full instructions when it matches the task.",
     "alsoDirect": "Also installed directly",
-    "directNote": "This skill also appears separately in the client. Manage its direct installation under Installed.",
+    "directNote": "Indexing pauses managed direct installations. Removing the entry restores the direct-install preference.",
     "indexSearch": "Search skill names or descriptions",
     "saveIndex": "Save to {{app}}",
     "removeIndex": "Remove index",

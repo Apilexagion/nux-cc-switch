@@ -2,7 +2,10 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { APP_DISPLAY_NAME, AppGlyph } from "@/components/shell/AppGlyph";
+import { APP_DISPLAY_NAME } from "@/components/shell/AppGlyph";
+import { APP_IDS_WITH } from "@/config/appSpecs";
+import type { AppId } from "@/lib/api/types";
+import { fieldClass } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -15,13 +18,12 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { SearchField } from "@/components/ui/search-field";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { skillsApi } from "@/lib/api/skills";
 import { toast } from "@/lib/toast";
 import { extractErrorMessage } from "@/utils/errorUtils";
 
-const clients = ["codex", "claude"] as const;
-type IndexApp = (typeof clients)[number];
+const clients = APP_IDS_WITH.skills;
+type IndexApp = AppId;
 const indexKey = (app: IndexApp) => ["skills", "index", app] as const;
 
 interface SkillIndexPanelProps {
@@ -59,6 +61,8 @@ function SkillIndexEditor({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
   const [app, setApp] = useState<IndexApp>("codex");
   const [search, setSearch] = useState("");
+  const [targets, setTargets] = useState<IndexApp[]>([]);
+  const [copyErrors, setCopyErrors] = useState<string[]>([]);
   const [drafts, setDrafts] = useState<Partial<Record<IndexApp, Set<string>>>>(
     {},
   );
@@ -69,18 +73,65 @@ function SkillIndexEditor({ onClose }: { onClose: () => void }) {
     refetchOnWindowFocus: false,
   });
   const save = useMutation({
-    mutationFn: ({ client, ids }: { client: IndexApp; ids: string[] }) =>
-      skillsApi.index(client, ids),
-    onSuccess: (result, { client }) => {
-      queryClient.setQueryData(indexKey(client), result);
-      setDrafts((prev) => ({ ...prev, [client]: undefined }));
+    mutationFn: async ({
+      client,
+      ids,
+    }: {
+      client: IndexApp;
+      ids: string[];
+    }) => {
+      const completed = new Set<IndexApp>(),
+        failed: IndexApp[] = [],
+        errors: string[] = [];
+      const apply = async (id: IndexApp) => {
+        if (completed.has(id)) return;
+        const result = await skillsApi.index(id, ids);
+        for (const affected of [id, ...(result.sharedApps ?? [])]) {
+          completed.add(affected);
+          if (affected !== id)
+            void queryClient.invalidateQueries({
+              queryKey: indexKey(affected),
+            });
+        }
+        queryClient.setQueryData(indexKey(id), result);
+      };
+      await apply(client);
+      for (const target of targets) {
+        try {
+          await apply(target);
+        } catch (error) {
+          failed.push(target);
+          errors.push(
+            APP_DISPLAY_NAME[target] +
+              " · " +
+              (extractErrorMessage(error) || String(error)),
+          );
+        }
+      }
+      setDrafts((prev) => {
+        const next = { ...prev };
+        for (const id of completed) delete next[id];
+        return next;
+      });
+      setTargets(failed);
+      setCopyErrors(errors);
       toast.success(
-        t("magpiePorts.indexSaved", { app: APP_DISPLAY_NAME[client] }),
+        t("magpiePorts.indexSaved", {
+          app: [...completed].map((id) => APP_DISPLAY_NAME[id]).join("、"),
+        }),
       );
+    },
+    onSettled: async () => {
+      await queryClient.invalidateQueries({
+        queryKey: ["skills", "installed"],
+      });
     },
   });
 
   const choices = catalog.data?.choices ?? [];
+  const destinations = clients.filter(
+    (id) => id !== app && !catalog.data?.sharedApps?.includes(id),
+  );
   const selection = drafts[app] ?? new Set(catalog.data?.ids);
   // A saved index can still refer to an uninstalled skill. Rebuild it from the current library.
   const selectedIds = choices
@@ -112,27 +163,30 @@ function SkillIndexEditor({ onClose }: { onClose: () => void }) {
           {t("magpiePorts.indexNote", { app: APP_DISPLAY_NAME[app] })}
         </DialogDescription>
       </DialogHeader>
-      <div className="flex min-h-0 flex-auto flex-col gap-3 px-6 pb-4">
+      <div className="flex min-h-0 flex-auto flex-col gap-3 overflow-y-auto px-6 pb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <SegmentedControl
-            aria-label={t("magpiePorts.client")}
-            value={app}
-            onValueChange={(client) => {
-              setApp(client);
-              setSearch("");
-              save.reset();
-            }}
-            items={clients.map((client) => ({
-              value: client,
-              disabled: save.isPending,
-              label: (
-                <>
-                  <AppGlyph app={client} size={14} />
+          <label className="flex min-w-0 items-center gap-2 text-caption text-fg-2">
+            {t("magpiePorts.client")}
+            <select
+              className={fieldClass}
+              aria-label={t("magpiePorts.client")}
+              disabled={save.isPending}
+              value={app}
+              onChange={(e) => {
+                setApp(e.target.value as IndexApp);
+                setSearch("");
+                setTargets([]);
+                setCopyErrors([]);
+                save.reset();
+              }}
+            >
+              {clients.map((client) => (
+                <option key={client} value={client}>
                   {APP_DISPLAY_NAME[client]}
-                </>
-              ),
-            }))}
-          />
+                </option>
+              ))}
+            </select>
+          </label>
           {catalog.isSuccess && (
             <span className="text-caption tabular-nums text-fg-2" role="status">
               {t("skillsPage.bulk.selected", { count: selectedIds.length })}
@@ -216,6 +270,66 @@ function SkillIndexEditor({ onClose }: { onClose: () => void }) {
             {t("skillsPage.emptyBody")}
           </p>
         ) : null}
+        {catalog.isSuccess && (
+          <>
+            {!!catalog.data.sharedApps?.length && (
+              <p className="text-caption text-fg-2">
+                {t("magpiePorts.sharedIndex", {
+                  apps: catalog.data.sharedApps
+                    .map((id) => APP_DISPLAY_NAME[id])
+                    .join("、"),
+                })}
+              </p>
+            )}
+            <details className="shrink-0 rounded-control border border-border px-3 py-2 text-caption">
+              <summary className="cursor-pointer font-medium">
+                {t("magpiePorts.copyIndex")}
+                {targets.length > 0 && " (" + targets.length + ")"}
+              </summary>
+              <p className="my-2 text-fg-2">{t("magpiePorts.copyIndexHint")}</p>
+              <label className="mb-2 flex items-center gap-2">
+                <Checkbox
+                  disabled={save.isPending || !destinations.length}
+                  checked={
+                    targets.length && targets.length < destinations.length
+                      ? "indeterminate"
+                      : targets.length > 0
+                  }
+                  onCheckedChange={(on) => {
+                    setTargets(on ? destinations : []);
+                    setCopyErrors([]);
+                  }}
+                />
+                {t("common.all")}
+              </label>
+              <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                {destinations.map((id) => (
+                  <label className="flex min-w-0 items-center gap-2" key={id}>
+                    <Checkbox
+                      disabled={save.isPending}
+                      checked={targets.includes(id)}
+                      onCheckedChange={(v) => {
+                        setTargets((old) =>
+                          v ? [...old, id] : old.filter((x) => x !== id),
+                        );
+                        setCopyErrors([]);
+                      }}
+                    />
+                    {APP_DISPLAY_NAME[id]}
+                  </label>
+                ))}
+              </div>
+            </details>
+          </>
+        )}
+        {copyErrors.length > 0 && (
+          <p
+            role="alert"
+            className="whitespace-pre-line text-caption text-danger-text"
+          >
+            {copyErrors.join("\n")}
+          </p>
+        )}
         {error && (
           <div
             role="alert"
@@ -257,16 +371,18 @@ function SkillIndexEditor({ onClose }: { onClose: () => void }) {
             !catalog.isSuccess ||
             catalog.isFetching ||
             save.isPending ||
-            (!selectedIds.length && !removing)
+            (!selectedIds.length && !removing && !targets.length)
           }
           onClick={() => save.mutate({ client: app, ids: selectedIds })}
         >
           {save.isPending && (
             <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />
           )}
-          {removing
-            ? t("magpiePorts.removeIndex")
-            : t("magpiePorts.saveIndex", { app: APP_DISPLAY_NAME[app] })}
+          {targets.length
+            ? t("magpiePorts.saveAndCopy", { count: targets.length })
+            : removing
+              ? t("magpiePorts.removeIndex")
+              : t("magpiePorts.saveIndex", { app: APP_DISPLAY_NAME[app] })}
         </Button>
       </DialogFooter>
     </DialogContent>

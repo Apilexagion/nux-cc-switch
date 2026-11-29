@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "已在全域索引",
+    "indexCell": "{{name}} · {{app}} 已在全域索引，暫停直接安裝",
+    "indexOverrideHint": "從此用戶端索引移除後恢復供應商設定",
+    "sharedIndex": "共用此 Skills 目錄的用戶端：{{apps}}",
+    "copyIndex": "同步至其他用戶端",
+    "copyIndexHint": "儲存時將以目前清單取代所選用戶端的清單，之後可分別修改。",
+    "saveAndCopy": "儲存並同步至 {{count}} 個用戶端",
     "route_smartIntent": "智能意图分流",
     "carry": "複製到 {{target}} 繼續",
     "copied": "已另建目標工作階段，原工作階段未變更",
@@ -6338,7 +6345,7 @@
     "globalIndex": "按需載入",
     "indexNote": "所選技能會列在 {{app}} 各專案與供應商共用的目錄中。工作相符時，用戶端再讀取該技能的完整說明。",
     "alsoDirect": "已直接安裝",
-    "directNote": "這項技能也會單獨出現在用戶端。可在「已安裝」中停用直接安裝。",
+    "directNote": "加入索引後暫停受管理的直接安裝；移除後恢復原偏好。",
     "indexSearch": "搜尋技能名稱或描述",
     "saveIndex": "儲存至 {{app}}",
     "removeIndex": "移除索引",

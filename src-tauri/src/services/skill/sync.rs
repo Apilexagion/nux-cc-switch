@@ -544,6 +544,15 @@ impl SkillService {
         directory: &str,
     ) -> Result<()> {
         if matches!(app, AppType::Pi | AppType::Omp) {
+            let ids = Self::indexed_ids(app)?;
+            if !ids.is_empty()
+                && db
+                    .get_all_installed_skills()?
+                    .values()
+                    .any(|s| ids.contains(&s.id) && s.directory.eq_ignore_ascii_case(directory))
+            {
+                return Ok(());
+            }
             return Self::sync_to_app_dir(directory, app);
         }
         let failed = Self::sync_to_app_unlocked(db, app)?;
@@ -571,6 +580,7 @@ impl SkillService {
         }
 
         let skills = db.get_all_installed_skills()?;
+        let on_demand = Self::indexed_ids(app)?;
         let ssot_dir = Self::get_ssot_dir()?;
         let app_dir = Self::get_distinct_app_skills_dir(&ssot_dir, app)?;
 
@@ -603,6 +613,9 @@ impl SkillService {
                 }
 
                 if let Some(skill) = indexed_skills.get(&dir_name.to_lowercase()) {
+                    if on_demand.contains(&skill.id) {
+                        continue;
+                    }
                     if !Self::is_effectively_enabled_for_app(skill, app, current_provider) {
                         Self::remove_path(&path)?;
                     }
@@ -616,6 +629,9 @@ impl SkillService {
         }
 
         for skill in skills.values() {
+            if on_demand.contains(&skill.id) {
+                continue;
+            }
             if Self::is_effectively_enabled_for_app(skill, app, current_provider) {
                 // 逐条容错而非 `?` 传播：本函数在切换供应商时被调用，一条脏
                 // directory（存量点开头目录、或同步导入灌进来的行）不得让整个

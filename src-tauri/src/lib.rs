@@ -1355,6 +1355,8 @@ pub fn run() {
                 app.handle().clone(),
             );
             // 将同一个实例注入到全局状态，避免重复创建导致的不一致
+            let index_db=app_state.db.clone();
+            tauri::async_runtime::spawn_blocking(move || SkillService::reconcile_skill_indexes(&index_db));
             app.manage(app_state);
             app.manage(services::kimi_oauth::KimiOAuthManager::default());
 

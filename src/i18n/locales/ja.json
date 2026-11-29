@@ -6272,6 +6272,13 @@
     }
   },
   "magpiePorts": {
+    "indexManaged": "索引に登録済み",
+    "indexCell": "{{name}} · {{app}} の索引に登録済み。直接配置は一時停止中",
+    "indexOverrideHint": "索引から外すとプロバイダー設定を再適用します",
+    "sharedIndex": "このディレクトリを共有するクライアント：{{apps}}",
+    "copyIndex": "他のクライアントに同期",
+    "copyIndexHint": "保存すると選んだクライアントの一覧を置き換えます。以降は個別に編集できます。",
+    "saveAndCopy": "保存して {{count}} クライアントに同期",
     "route_smartIntent": "Smart intent routing",
     "carry": "{{target}} にコピーして続ける",
     "copied": "Created a new session; the original is unchanged",
@@ -6338,7 +6345,7 @@
     "globalIndex": "オンデマンド読み込み",
     "indexNote": "{{app}} の全プロジェクトとプロバイダーでこの一覧を共有します。クライアントはタスクに合うスキルの説明を必要なときに読み込みます。",
     "alsoDirect": "直接インストール済み",
-    "directNote": "このスキルはクライアントにも個別に表示されます。直接インストールした項目は「インストール済み」で管理できます。",
+    "directNote": "索引に追加すると管理対象の直接配置を停止し、外すと元の設定に戻します。",
     "indexSearch": "名前または説明でスキルを検索",
     "saveIndex": "{{app}} に保存",
     "removeIndex": "索引を削除",

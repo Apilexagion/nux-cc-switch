@@ -698,16 +698,13 @@ impl Default for SkillService {
 }
 
 impl SkillService {
-    fn get_current_provider_for_app(db: &Arc<Database>, app: &AppType) -> Result<Option<Provider>> {
+    fn get_current_provider_for_app(db: &Database, app: &AppType) -> Result<Option<Provider>> {
         if app.is_additive_mode() {
             return Ok(None);
         }
 
-        let Some(provider_id) = crate::mode::current::provider_for(
-            db.as_ref(),
-            app,
-            crate::mode::current::Purpose::Live,
-        )?
+        let Some(provider_id) =
+            crate::mode::current::provider_for(db, app, crate::mode::current::Purpose::Live)?
         else {
             return Ok(None);
         };
@@ -1064,6 +1061,9 @@ impl SkillService {
                 && existing.repo_url == skill.repo_url
                 && existing.repo_host.as_deref().unwrap_or(GITHUB_HOST) == skill.repo_host;
             if same_repo {
+                if Self::indexed_ids(current_app)?.contains(&existing.id) {
+                    return Ok(Some(existing.clone()));
+                }
                 let mut updated = existing.clone();
                 updated.apps.set_enabled_for(current_app, true);
                 db.save_skill(&updated)?;
@@ -1797,6 +1797,12 @@ impl SkillService {
     /// 禁用：从应用目录删除
     pub fn toggle_app(db: &Arc<Database>, id: &str, app: &AppType, enabled: bool) -> Result<()> {
         let _state_guard = skill_state_write_guard();
+        if Self::indexed_ids(app)?.contains(id) {
+            return Err(anyhow!(
+                "{}: this skill is managed by the on-demand index",
+                app.display_name()
+            ));
+        }
         // 获取当前 skill
         let mut skill = db
             .get_installed_skill(id)?
@@ -1918,7 +1924,10 @@ impl SkillService {
                     continue;
                 }
                 let dir_name = entry.file_name().to_string_lossy().to_string();
-                if dir_name.starts_with('.') || managed_dirs.contains(&dir_name) {
+                if dir_name.starts_with('.')
+                    || managed_dirs.contains(&dir_name)
+                    || index::is_managed_index_dir(&path)
+                {
                     continue;
                 }
 
@@ -2137,6 +2146,9 @@ impl SkillService {
                         continue;
                     }
                 };
+                if Self::indexed_ids(&app)?.contains(&skill.id) {
+                    continue;
+                }
                 let enabled = Self::is_effectively_enabled_for_app(&skill, &app, provider.as_ref());
                 let projection = if enabled {
                     if Self::skill_exists_in_app(&skill.directory, &app) {

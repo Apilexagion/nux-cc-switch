@@ -313,15 +313,19 @@ describe("UnifiedSkillsPanel", () => {
         await editor.findByRole("checkbox", { name: "PDF" }),
       ).toBeChecked();
       await userEvent.click(editor.getByRole("checkbox", { name: "Sheets" }));
-      await userEvent.click(
-        editor.getByRole("button", { name: "Claude Code" }),
+      await userEvent.selectOptions(
+        editor.getByRole("combobox", { name: "magpiePorts.client" }),
+        "claude",
       );
       await waitFor(() =>
         expect(
           editor.getByRole("checkbox", { name: "Sheets" }),
         ).not.toBeChecked(),
       );
-      await userEvent.click(editor.getByRole("button", { name: "Codex" }));
+      await userEvent.selectOptions(
+        editor.getByRole("combobox", { name: "magpiePorts.client" }),
+        "codex",
+      );
       await waitFor(() =>
         expect(editor.getByRole("checkbox", { name: "Sheets" })).toBeChecked(),
       );
@@ -337,6 +341,69 @@ describe("UnifiedSkillsPanel", () => {
           [["codex", ["a", "b"]]],
         ),
       );
+    });
+
+    it("copies a client selection to explicitly chosen clients and retries a failed destination", async () => {
+      const choices = [{ id: "one", name: "One", direct: false }];
+      let failed = false;
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockImplementation(async (app, ids) => {
+          if (app === "gemini" && ids && !failed) {
+            failed = true;
+            throw new Error("read-only destination");
+          }
+          return { ids: ids ?? ["one"], choices };
+        });
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      await userEvent.click(await editor.findByText("magpiePorts.copyIndex"));
+      await userEvent.click(
+        editor.getByRole("checkbox", { name: "Claude Code" }),
+      );
+      await userEvent.click(
+        editor.getByRole("checkbox", { name: "Gemini CLI" }),
+      );
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveAndCopy" }),
+      );
+      expect(await editor.findByRole("alert")).toHaveTextContent(
+        "read-only destination",
+      );
+      expect(
+        editor.getByRole("checkbox", { name: "Claude Code" }),
+      ).not.toBeChecked();
+      expect(
+        editor.getByRole("checkbox", { name: "Gemini CLI" }),
+      ).toBeChecked();
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveAndCopy" }),
+      );
+      await waitFor(() =>
+        expect(editor.queryByRole("alert")).not.toBeInTheDocument(),
+      );
+      expect(
+        index.mock.calls.filter(([app, ids]) => app === "claude" && ids),
+      ).toEqual([["claude", ["one"]]]);
+    });
+
+    it("shows the index only on the client that has taken over the skill", () => {
+      m.installed = [
+        makeSkill({
+          indexedApps: ["claude"],
+          apps: { claude: true, codex: true },
+        }),
+      ];
+      renderPanel();
+      expect(
+        screen.getByRole("img", { name: "magpiePorts.indexCell" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("button", { name: /appMatrix.cell/ }),
+      ).toHaveLength(2);
     });
 
     it("retries a failed read without writing and can remove an index after its last skill was uninstalled", async () => {

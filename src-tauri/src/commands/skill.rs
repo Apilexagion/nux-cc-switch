@@ -28,6 +28,14 @@ fn parse_app_type(app: &str) -> Result<AppType, AppError> {
 
 // ========== 统一管理命令 ==========
 
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstalledSkillView {
+    #[serde(flatten)]
+    skill: InstalledSkill,
+    indexed_apps: Vec<String>,
+}
+
 /// 获取所有已安装的 Skills
 ///
 /// 只读数据库，不扫描 SSOT 目录；元数据刷新由
@@ -35,9 +43,19 @@ fn parse_app_type(app: &str) -> Result<AppType, AppError> {
 #[tauri::command]
 pub async fn get_installed_skills(
     app_state: State<'_, AppState>,
-) -> Result<Vec<InstalledSkill>, String> {
+) -> Result<Vec<InstalledSkillView>, String> {
     run_db_task(&app_state, |state| {
-        SkillService::get_all_installed(&state.db).map_err(|e| e.to_string())
+        let mut memberships = SkillService::index_memberships().map_err(|e| e.to_string())?;
+        Ok::<_, String>(
+            SkillService::get_all_installed(&state.db)
+                .map_err(|e| e.to_string())?
+                .into_iter()
+                .map(|skill| InstalledSkillView {
+                    indexed_apps: memberships.remove(&skill.id).unwrap_or_default(),
+                    skill,
+                })
+                .collect(),
+        )
     })
     .await
 }
@@ -389,18 +407,17 @@ pub async fn install_skills_from_zip(
 }
 
 /// With no IDs the operation is read-only; an empty list removes only our
-/// verified index. Existing direct installations are never modified.
+/// verified index and restores eligible managed direct installations.
 #[tauri::command]
 pub async fn skill_index(
     state: tauri::State<'_, AppState>,
     app: String,
     ids: Option<std::collections::BTreeSet<String>>,
 ) -> Result<serde_json::Value, String> {
-    let app = match app.as_str() {
-        "claude" => AppType::Claude,
-        "codex" => AppType::Codex,
-        _ => return Err("Unsupported skill index client".into()),
-    };
+    let app = parse_app_type(&app).map_err(|e| e.to_string())?;
+    if !SkillService::supports_index(&app) {
+        return Err("Unsupported skill index client".into());
+    }
     let db = state.db.clone();
     let _switch = if ids.is_some() {
         Some(

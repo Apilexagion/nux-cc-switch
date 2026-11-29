@@ -105,6 +105,7 @@ interface ResourceRow {
   id: string;
   name: string;
   global: boolean;
+  indexed?: boolean;
 }
 
 function ResourcePolicies({
@@ -147,14 +148,20 @@ function ResourcePolicies({
               </div>
               <div className="text-caption text-fg-2">
                 {t(
-                  item.global
-                    ? "providerOverrides.globalOn"
-                    : "providerOverrides.globalOff",
+                  item.indexed
+                    ? "magpiePorts.indexManaged"
+                    : item.global
+                      ? "providerOverrides.globalOn"
+                      : "providerOverrides.globalOff",
                 )}
               </div>
             </div>
             <select
               aria-label={item.name}
+              disabled={item.indexed}
+              title={
+                item.indexed ? t("magpiePorts.indexOverrideHint") : undefined
+              }
               className={cn(
                 fieldClass,
                 "h-control w-auto max-w-full py-0 text-caption",
@@ -179,9 +186,11 @@ function ResourcePolicies({
               )}
             >
               {t(
-                effective
-                  ? "providerOverrides.effectiveOn"
-                  : "providerOverrides.effectiveOff",
+                item.indexed
+                  ? "magpiePorts.globalIndex"
+                  : effective
+                    ? "providerOverrides.effectiveOn"
+                    : "providerOverrides.effectiveOff",
               )}
             </span>
           </li>
@@ -262,6 +271,7 @@ export function ProviderResourceOverridesConfig({
         .map((s) => ({
           id: s.id,
           name: s.name,
+          indexed: s.indexedApps?.includes(appId),
           global: s.apps?.[appId] === true,
         }))
         .sort((a, b) => a.name.localeCompare(b.name)),

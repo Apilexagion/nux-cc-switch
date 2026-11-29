@@ -199,6 +199,25 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
       screen.queryByRole("combobox", { name: "Globally On Skill" }),
     ).not.toBeInTheDocument();
   });
+  it("pauses only this client's provider override when the skill is indexed", async () => {
+    vi.mocked(skillsApi.getInstalled).mockResolvedValue([
+      { ...GLOBALLY_ON, indexedApps: ["claude"] },
+      { ...GLOBALLY_OFF, indexedApps: ["gemini"] },
+    ]);
+    renderPanel(
+      { skills: { enabled: true, disabledSkillIds: [GLOBALLY_ON.id] } },
+      vi.fn(),
+    );
+    const selected = await screen.findByRole("combobox", {
+      name: GLOBALLY_ON.name,
+    });
+    expect(selected).toBeDisabled();
+    expect(selected).toHaveValue("off");
+    expect(
+      within(selected.closest("li")!).getByText("magpiePorts.indexManaged"),
+    ).toBeVisible();
+    expect(skillPolicy(GLOBALLY_OFF.name)).toBeEnabled();
+  });
   it("honors a legacy conflict then removes both overrides when inheriting", async () => {
     const onChange = vi.fn();
     renderPanel(
