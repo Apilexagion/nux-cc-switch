@@ -1424,14 +1424,9 @@ mod running_guard_and_scope {
         set_live(&login, &credential("alice", "a1"));
         tauri::async_runtime::block_on(add(&manager, "bob"));
         tauri::async_runtime::block_on(async {
-            manager
-                .store
-                .lock()
-                .await
-                .accounts
-                .get_mut("bob")
-                .unwrap()
-                .requires_reauth = true;
+            let mut store = manager.lock_store().await.unwrap();
+            store.accounts.get_mut("bob").unwrap().requires_reauth = true;
+            manager.persist(&store).unwrap();
         });
 
         let state = AppState::new(Arc::new(Database::memory().unwrap()));

@@ -17,7 +17,9 @@ export type CodexLoginMethod = "browser" | "device_code";
  */
 export type ManagedLoginMethod = CodexLoginMethod | "copy_link";
 export type AuthCenterTarget =
-  ManagedAuthProvider | "kimi_oauth" | "dsh_account";
+  | ManagedAuthProvider
+  | "kimi_oauth"
+  | "dsh_account";
 
 export const CODEX_OAUTH_DUPLICATE_ACCOUNT_ERROR =
   "codex_oauth_duplicate_account";
@@ -243,7 +245,10 @@ export interface WorkBuddyCreditExpiry {
 
 /** 这次没刷新成的原因：WorkBuddy 没运行 / 不是它当前登着的号 / 它没登录 / 其他失败 */
 export type WorkBuddyQuotaUnavailable =
-  "not_running" | "not_current" | "not_signed_in" | "failed";
+  | "not_running"
+  | "not_current"
+  | "not_signed_in"
+  | "failed";
 
 export interface WorkBuddyQuota {
   /** 最近一次成功的结果（这次刚查的或上次缓存的） */

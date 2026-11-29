@@ -988,7 +988,7 @@ describe("SessionReader", () => {
       await screen.findByRole("menuitem", { name: "删除…" }),
     ).toHaveAttribute("aria-disabled", "true");
     expect(
-      await screen.findByText("sessionManager.agyDeleteHint"),
+      await screen.findByText(/请在 Antigravity 中删除/),
     ).toBeInTheDocument();
   });
 });

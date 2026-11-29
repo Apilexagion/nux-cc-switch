@@ -104,10 +104,8 @@ function TargetPicker({
   );
 }
 
-interface Props extends Pick<
-  PickerProps,
-  "appType" | "providers" | "disabled"
-> {
+interface Props
+  extends Pick<PickerProps, "appType" | "providers" | "disabled"> {
   value: SmartIntentConfig;
   onChange: (next: SmartIntentConfig) => void;
   routingEnabled: boolean;

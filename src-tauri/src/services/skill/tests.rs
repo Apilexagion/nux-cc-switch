@@ -745,10 +745,15 @@ async fn explicit_forgejo_source_uses_its_own_token_and_invalidates_prefixed_cac
         Some("forgejo-example-token")
     );
     let key = SkillService::discovery_cache_key(&repo);
-    service
-        .discovery_cache
-        .lock_recover()
-        .insert(key.clone(), (Instant::now(), Vec::new()));
+    service.discovery_cache.lock_recover().insert(
+        key.clone(),
+        CachedRepoDiscovery {
+            fetched_at: Some(Instant::now()),
+            commit_sha: None,
+            resolved_branch: "main".into(),
+            skills: Vec::new(),
+        },
+    );
     service.delete_repo_token("github.com").unwrap();
     assert!(service.discovery_cache.lock_recover().contains_key(&key));
     service.delete_repo_token("git.example:8443").unwrap();

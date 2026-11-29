@@ -1124,10 +1124,10 @@ describe("useManagedAuth", () => {
       queryClient.getQueryState(["agy_oauth", "quota", "acct-1"])
         ?.isInvalidated,
     ).toBe(true);
+    // A new login removes the previous account's unscoped quota outright.
     expect(
-      queryClient.getQueryState(["subscription", "quota", "agy"])
-        ?.isInvalidated,
-    ).toBe(true);
+      queryClient.getQueryState(["subscription", "quota", "agy"]),
+    ).toBeUndefined();
 
     // New account -> created: true
     act(() => result.current.reauthAccount("acct-1"));

@@ -121,11 +121,10 @@ function syncSentinelRepoBranches(queryClient: QueryClient) {
   }
 }
 
-function useDiscoverableQuery<T>(select: (result: SkillDiscoveryResult) => T) {
-  const queryClient = useQueryClient();
-  return useQuery({
+function discoverableOptions(queryClient: QueryClient) {
+  return {
     queryKey: DISCOVERABLE_QUERY_KEY,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const force = discoverForceNext;
       discoverForceNext = false;
       const generation = discoverGeneration;
@@ -147,6 +146,12 @@ function useDiscoverableQuery<T>(select: (result: SkillDiscoveryResult) => T) {
       syncSentinelRepoBranches(queryClient);
       return result;
     },
+  };
+}
+function useDiscoverableQuery<T>(select: (result: SkillDiscoveryResult) => T) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    ...discoverableOptions(queryClient),
     staleTime: Infinity,
     initialData: () => readLocalCache<SkillDiscoveryResult>(DISCOVER_CACHE_KEY),
     // 恢复数据库时查询可能尚未创建，invalidateQueries 无法作废 localStorage。
@@ -204,7 +209,7 @@ async function patchRepoDiscovery(
     // fetchQuery also reconciles an inactive/garbage-collected discovery query;
     // invalidating one with no observer would leave the persisted cache stale.
     void queryClient
-      .fetchQuery({ ...discoverableQuery, staleTime: 0 })
+      .fetchQuery({ ...discoverableOptions(queryClient), staleTime: 0 })
       .catch((error) => {
         console.error("[patchRepoDiscovery] full discovery failed", error);
       });
