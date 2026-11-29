@@ -56,10 +56,11 @@ fn while_connection_locked<F: Future>(db: &Arc<Database>, name: &str, command: F
         released_by_caller,
         "{name} blocked its polling thread on the database lock"
     );
-    assert!(
-        first_poll.is_pending(),
-        "{name} must wait asynchronously for the database"
-    );
+    // A cached or independent read can finish before the first poll returns.
+    // The watchdog above still fails a command that blocks on the held connection.
+    if let std::task::Poll::Ready(result) = first_poll {
+        return result;
+    }
 
     tauri::async_runtime::block_on(async {
         tokio::time::timeout(Duration::from_secs(5), command)

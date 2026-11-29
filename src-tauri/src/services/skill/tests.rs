@@ -5518,6 +5518,9 @@ async fn persist_resolved_branch_guards_host_branch_and_symref_provenance() {
         host: "new.example.com".to_string(),
         ..orig.clone()
     };
+    // Fork rows distinguish hosts. Replacing a source removes the original row.
+    db.delete_skill_repo_from(&orig.owner, &orig.name, None, &orig.host)
+        .unwrap();
     db.save_skill_repo(&replaced).unwrap();
     SkillService::persist_resolved_branch(&db, &orig, "old-default");
     let current = &db.get_skill_repos().unwrap()[0];
