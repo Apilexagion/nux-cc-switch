@@ -48,7 +48,7 @@ describe("Antigravity capabilities", () => {
     expect(isProxyAppId("agy")).toBe(false);
     expect(isModeAppId("agy")).toBe(false);
     expect(isStackAppId("agy")).toBe(false);
-    expect(usesEditorView("agy")).toBe(false);
+    expect(usesEditorView("agy")).toBe(true);
     expect(APP_PROFILE_SCOPE.agy).toBeUndefined();
     expect(APP_IDS_WITH.prompts).toContain("agy");
     expect(promptAppOf("agy")).toBe("agy");

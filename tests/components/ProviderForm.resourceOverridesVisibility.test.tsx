@@ -30,6 +30,7 @@ vi.mock("@/components/ui/form", () => ({
   FormField: ({ render }: any) =>
     render({ field: {}, fieldState: {}, formState: {} }),
   FormItem: ({ children }: any) => <div>{children}</div>,
+  FormLabel: ({ children }: any) => <label>{children}</label>,
   FormMessage: () => null,
 }));
 

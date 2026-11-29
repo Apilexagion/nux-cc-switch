@@ -26,7 +26,6 @@ export function parseTrayNavigation(
 ): TrayNavigation | null {
   if (!raw) return null;
   if (raw.intent === "usage") return { intent: "usage" };
-  if (raw.page === "auth") return { page: "auth" };
   const section = SETTINGS_SECTIONS.find((s) => s === raw.section);
   if (section) return { section };
   const app = APP_IDS.find((id) => id === raw.app);

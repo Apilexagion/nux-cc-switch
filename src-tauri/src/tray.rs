@@ -3243,7 +3243,7 @@ pub struct TrayNavigation {
 
 impl TrayNavigation {
     fn is_empty(&self) -> bool {
-        self.app.is_none() && self.section.is_none() && self.intent.is_none() && self.page.is_none()
+        self.app.is_none() && self.section.is_none() && self.intent.is_none()
     }
 }
 

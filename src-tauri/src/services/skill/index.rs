@@ -172,6 +172,17 @@ impl SkillService {
         let root = Self::ssot_path();
         Self::ensure_distinct_skill_roots(&root, &deployed, app)?;
         let skills = db.get_all_installed_skills()?;
+        let mut clients = Vec::new();
+        for client in Self::index_clients().filter(|c| Self::same_index_dir(c, &deployed)) {
+            let provider = Self::get_current_provider_for_app(db, &client)?;
+            clients.push((client, provider));
+        }
+        let wants_direct = |skill: &InstalledSkill| {
+            state.resume_native.contains(&skill.id)
+                || clients
+                    .iter()
+                    .any(|(c, p)| Self::is_effectively_enabled_for_app(skill, c, p.as_ref()))
+        };
         for id in &state.ids {
             let Some(skill) = skills.get(id) else {
                 continue;
@@ -179,27 +190,19 @@ impl SkillService {
             let name = Self::require_valid_directory(&skill.directory)?;
             let destination = deployed.join(&name);
             // Keep independently installed or edited files. A missing destination is already reconciled.
-            if Self::inspect_pi_skill_destination(&root.join(&name), &destination, &name, app)
-                .is_ok_and(|v| v.is_some())
+            if (Self::is_symlink(&destination) || wants_direct(skill))
+                && Self::inspect_pi_skill_destination(&root.join(&name), &destination, &name, app)
+                    .is_ok_and(|v| v.is_some())
             {
                 Self::remove_path(&destination)?;
             }
         }
         if !state.restore.is_empty() {
-            let mut clients = Vec::new();
-            for client in Self::index_clients().filter(|c| Self::same_index_dir(c, &deployed)) {
-                let provider = Self::get_current_provider_for_app(db, &client)?;
-                clients.push((client, provider));
-            }
             for id in &state.restore {
                 let Some(skill) = skills.get(id) else {
                     continue;
                 };
-                if state.resume_native.contains(id)
-                    || clients
-                        .iter()
-                        .any(|(c, p)| Self::is_effectively_enabled_for_app(skill, c, p.as_ref()))
-                {
+                if wants_direct(skill) {
                     let name = Self::require_valid_directory(&skill.directory)?;
                     let path = deployed.join(&name);
                     if !path.exists() && !Self::is_symlink(&path) {
