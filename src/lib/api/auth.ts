@@ -17,9 +17,7 @@ export type CodexLoginMethod = "browser" | "device_code";
  */
 export type ManagedLoginMethod = CodexLoginMethod | "copy_link";
 export type AuthCenterTarget =
-  | ManagedAuthProvider
-  | "kimi_oauth"
-  | "dsh_account";
+  ManagedAuthProvider | "kimi_oauth" | "dsh_account";
 
 export const CODEX_OAUTH_DUPLICATE_ACCOUNT_ERROR =
   "codex_oauth_duplicate_account";
@@ -156,11 +154,6 @@ export async function adoptNativeCodexLogin(): Promise<ManagedAuthAccount | null
   return invoke<ManagedAuthAccount | null>("adopt_native_codex_login");
 }
 
-/** 有没有正在运行的 agy：在跑的 agy 还用切换前的账号，续期时可能把旧登录写回去。 */
-export async function agyAccountIsRunning(): Promise<boolean> {
-  return invoke<boolean>("agy_account_is_running");
-}
-
 /** 「添加账号」等待中再开一个跑 `agy` 的终端（不重置这次登录）。 */
 export async function agyAccountOpenLoginTerminal(): Promise<void> {
   return invoke("agy_account_open_login_terminal");
@@ -250,10 +243,7 @@ export interface WorkBuddyCreditExpiry {
 
 /** 这次没刷新成的原因：WorkBuddy 没运行 / 不是它当前登着的号 / 它没登录 / 其他失败 */
 export type WorkBuddyQuotaUnavailable =
-  | "not_running"
-  | "not_current"
-  | "not_signed_in"
-  | "failed";
+  "not_running" | "not_current" | "not_signed_in" | "failed";
 
 export interface WorkBuddyQuota {
   /** 最近一次成功的结果（这次刚查的或上次缓存的） */
@@ -372,7 +362,6 @@ export const authApi = {
   authLogout,
   detectNativeCodexLogin,
   adoptNativeCodexLogin,
-  agyAccountIsRunning,
   workbuddyAccountLiveState,
   workbuddyAccountImportCurrent,
   workbuddyAccountPrepareNewLogin,

@@ -37,6 +37,15 @@ export interface SyncPreview {
   total: number;
   changes: { group: string; name: string; action: string }[];
 }
+
+export interface AgyDesktopStatus {
+  supported: boolean;
+  installed: boolean;
+  version: string | null;
+  installPath: string | null;
+  dataDirExists: boolean;
+}
+
 export const settingsApi = {
   previewSyncChanges(backend: "webdav" | "s3", upload = false) {
     return invoke<SyncPreview>("preview_sync_changes", { backend, upload });
@@ -119,6 +128,10 @@ export const settingsApi = {
     appId: AppId,
   ): Promise<{ exists: boolean; path: string }> {
     return await invoke("get_config_status", { app: appId });
+  },
+
+  async getAgyDesktopStatus(): Promise<AgyDesktopStatus> {
+    return await invoke("get_agy_desktop_status");
   },
 
   async openConfigFolder(appId: AppId): Promise<void> {
