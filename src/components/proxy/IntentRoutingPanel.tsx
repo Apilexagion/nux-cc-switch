@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { HoverTip } from "@/components/ui/hover-tip";
 import {
   Select,
   SelectContent,
@@ -155,33 +157,20 @@ export function IntentRoutingPanel({ appType }: IntentRoutingPanelProps) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium">
-            {t("proxy.intentRouting.title", "意图路由")}
-          </p>
-          <p className="mt-1 text-xs text-fg-2">
-            {t(
-              "proxy.intentRouting.hint",
-              "按请求「意图」把目标供应商置顶为故障转移链的第一家，可选改写上游模型。按顺序取第一条命中的规则；默认关闭、未命中或目标不存在时原样放行。",
-            )}
-          </p>
-        </div>
-        <Button
-          variant={enabled ? "solid" : "neutral"}
-          size="regular"
-          onClick={() => setEnabled((v) => !v)}
+    <div className="min-w-0 space-y-4">
+      <label className="flex items-center justify-between gap-3">
+        <span className="text-sm font-medium">
+          {t("proxy.intentRouting.title", "意图路由")}
+        </span>
+        <Switch
+          checked={enabled}
+          aria-label={t("proxy.intentRouting.title")}
+          onCheckedChange={setEnabled}
           disabled={busy}
-          className="shrink-0"
-        >
-          {enabled
-            ? t("proxy.intentRouting.on", "已开启")
-            : t("proxy.intentRouting.off", "已关闭")}
-        </Button>
-      </div>
+        />
+      </label>
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium text-fg-1">
           {t("proxy.intentRouting.rules", "规则（按顺序取首个命中）")}
         </p>
@@ -286,39 +275,36 @@ function RuleCard({
     t(`proxy.intentRouting.intent.${k}`, k);
 
   return (
-    <div className="space-y-3 rounded-md border border-border bg-surface-1 p-3">
+    <div className="min-w-0 space-y-3 border-t border-border pt-3">
       <div className="flex items-center gap-2">
-        <Button
-          variant={rule.enabled ? "solid" : "neutral"}
-          size="sm"
-          onClick={() => onChange({ enabled: !rule.enabled })}
+        <Switch
+          checked={rule.enabled}
+          onCheckedChange={(enabled) => onChange({ enabled })}
           disabled={disabled}
-          className="shrink-0"
-        >
-          {rule.enabled
-            ? t("proxy.intentRouting.on", "已开启")
-            : t("proxy.intentRouting.off", "已关闭")}
-        </Button>
+          aria-label={rule.name || t("provider.enable")}
+        />
         <Input
           value={rule.name}
           onChange={(e) => onChange({ name: e.target.value })}
           disabled={disabled}
           placeholder={t("proxy.intentRouting.ruleName", "规则名（可选）")}
-          className="text-xs"
+          className="min-w-0 flex-1 text-caption"
         />
-        <Button
-          variant="neutral"
-          size="sm"
-          onClick={onRemove}
-          disabled={disabled}
-          className="shrink-0"
-          aria-label={t("common.delete", "删除")}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
+        <HoverTip content={t("common.delete")}>
+          <Button
+            variant="ghost"
+            size="icon-compact"
+            onClick={onRemove}
+            disabled={disabled}
+            className="shrink-0"
+            aria-label={t("common.delete", "删除")}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </HoverTip>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs text-fg-2">
           {t("proxy.intentRouting.matcher", "匹配方式")}
         </span>
@@ -516,42 +502,50 @@ function RuleCard({
           </div>
         </div>
       )}
-      <div className="flex items-center gap-2">
-        <Select
-          value={rule.targetProviderId}
-          disabled={disabled}
-          onValueChange={(v) => onChange({ targetProviderId: v })}
-        >
-          <SelectTrigger className="flex-1 text-xs">
-            <SelectValue
-              placeholder={t(
-                "proxy.intentRouting.selectProvider",
-                "选择目标供应商",
+      <div className="intent-fixed-target">
+        <div className="intent-fixed-fields">
+          <Select
+            value={rule.targetProviderId}
+            disabled={disabled}
+            onValueChange={(v) => onChange({ targetProviderId: v })}
+          >
+            <SelectTrigger
+              className="min-w-0 text-caption"
+              aria-label={t("proxy.intentRouting.selectProvider")}
+              title={
+                providers.find((p) => p.id === rule.targetProviderId)?.name
+              }
+            >
+              <SelectValue
+                placeholder={t(
+                  "proxy.intentRouting.selectProvider",
+                  "选择目标供应商",
+                )}
+              />
+            </SelectTrigger>
+            <SelectContent>
+              {providers.length === 0 ? (
+                <div className="px-2 py-4 text-center text-xs text-fg-3">
+                  {t("proxy.intentRouting.noProviders", "暂无供应商")}
+                </div>
+              ) : (
+                providers.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))
               )}
-            />
-          </SelectTrigger>
-          <SelectContent>
-            {providers.length === 0 ? (
-              <div className="px-2 py-4 text-center text-xs text-fg-3">
-                {t("proxy.intentRouting.noProviders", "暂无供应商")}
-              </div>
-            ) : (
-              providers.map((p) => (
-                <SelectItem key={p.id} value={p.id}>
-                  {p.name}
-                </SelectItem>
-              ))
-            )}
-          </SelectContent>
-        </Select>
-        <RoutingModelInput
-          app={appType}
-          provider={providers.find((p) => p.id === rule.targetProviderId)}
-          value={rule.model ?? ""}
-          onChange={(model) => onChange({ model })}
-          disabled={disabled}
-          label={t("proxy.intentRouting.modelOverride", "改写模型（可选）")}
-        />
+            </SelectContent>
+          </Select>
+          <RoutingModelInput
+            app={appType}
+            provider={providers.find((p) => p.id === rule.targetProviderId)}
+            value={rule.model ?? ""}
+            onChange={(model) => onChange({ model })}
+            disabled={disabled}
+            label={t("proxy.intentRouting.modelOverride", "改写模型（可选）")}
+          />
+        </div>
       </div>
     </div>
   );

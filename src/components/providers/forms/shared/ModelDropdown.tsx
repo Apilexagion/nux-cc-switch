@@ -16,6 +16,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import type { FetchedModel } from "@/lib/api/model-fetch";
+import { cn } from "@/lib/utils";
 
 export function ModelDropdown({
   models,
@@ -23,12 +24,14 @@ export function ModelDropdown({
   open: controlledOpen,
   onOpenChange,
   disabled,
+  triggerClassName,
 }: {
   models: FetchedModel[];
   onSelect: (id: string) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
+  triggerClassName?: string;
 }) {
   const { t } = useTranslation();
   const [localOpen, setLocalOpen] = useState(false);
@@ -53,7 +56,10 @@ export function ModelDropdown({
           disabled={disabled}
           variant="outline"
           size="icon"
-          className="shrink-0"
+          className={cn("shrink-0", triggerClassName)}
+          title={t("providerForm.searchModelAriaLabel", {
+            defaultValue: "Select model",
+          })}
           aria-label={t("providerForm.searchModelAriaLabel", {
             defaultValue: "Select model",
           })}

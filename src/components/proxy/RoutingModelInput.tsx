@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
+import { HoverTip } from "@/components/ui/hover-tip";
 import { Input } from "@/components/ui/input";
 import { ModelDropdown } from "@/components/providers/forms/shared/ModelDropdown";
 import { showFetchModelsError, type FetchedModel } from "@/lib/api/model-fetch";
@@ -15,6 +16,7 @@ import {
 import { toast } from "@/lib/toast";
 import type { AppId } from "@/lib/api";
 import type { Provider } from "@/types";
+import "./intent-routing.css";
 
 interface Props {
   app: AppId;
@@ -101,42 +103,53 @@ export function RoutingModelInput({
     }
   }
   return (
-    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-      <Input
-        className="min-w-24 flex-1 font-mono text-xs"
-        aria-label={label}
-        placeholder={label}
-        maxLength={maxLength}
-        autoComplete="off"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      {models.length > 0 && (
-        <ModelDropdown
-          models={models}
-          onSelect={onChange}
-          open={open && !disabled}
-          onOpenChange={setOpen}
-          disabled={disabled}
-        />
-      )}
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={disabled || !provider || loading}
-        onClick={() => void fetchList()}
-        aria-busy={loading}
-        className="shrink-0 gap-1"
-      >
-        {loading ? (
-          <Loader2 className="size-3.5 animate-spin" />
-        ) : (
-          <Download className="size-3.5" />
-        )}
-        {t("providerForm.fetchModels")}
-      </Button>
+    <div className="intent-model-field">
+      <div className="intent-model-controls">
+        <div className="flex h-control min-w-0 items-stretch rounded-control border border-border-strong bg-surface focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/20">
+          <Input
+            className="h-full min-w-0 flex-1 text-ellipsis rounded-control border-0 bg-transparent py-0 font-mono text-caption focus:text-clip focus:ring-0 dark:focus:ring-0"
+            aria-label={label}
+            title={value || label}
+            placeholder={label}
+            maxLength={maxLength}
+            autoComplete="off"
+            value={value}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value)}
+          />
+          {models.length > 0 && (
+            <ModelDropdown
+              models={models}
+              onSelect={onChange}
+              open={open && !disabled}
+              onOpenChange={setOpen}
+              disabled={disabled}
+              triggerClassName="h-full w-control-sm rounded-l-none border-y-0 border-r-0 border-border bg-transparent"
+            />
+          )}
+        </div>
+        <HoverTip content={t("providerForm.fetchModels")}>
+          <Button
+            type="button"
+            variant="outline"
+            size="regular"
+            aria-label={t("providerForm.fetchModels")}
+            disabled={disabled || !provider || loading}
+            onClick={() => void fetchList()}
+            aria-busy={loading}
+            className="intent-model-fetch h-control gap-1.5 px-2 text-caption"
+          >
+            {loading ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : (
+              <Download className="size-3.5" />
+            )}
+            <span className="intent-model-fetch-label">
+              {t("codexConfig.autoReviewModelFetch")}
+            </span>
+          </Button>
+        </HoverTip>
+      </div>
     </div>
   );
 }
