@@ -1030,14 +1030,17 @@ mod tests {
             CodexToolContext::default(),
             24,
         );
-        let results = converted.collect::<Vec<_>>().await;
-        assert!(results.iter().any(Result::is_err));
-        let output = results
-            .into_iter()
-            .filter_map(Result::ok)
-            .flat_map(|bytes| bytes.to_vec())
-            .collect::<Vec<_>>();
-        assert!(!String::from_utf8_lossy(&output).contains("response.completed"));
+        let chunks: Vec<Bytes> = converted.map(|event| event.unwrap()).collect().await;
+        let output = String::from_utf8(chunks.concat()).unwrap();
+        let events = parse_sse_events(&output);
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["type"], "response.failed");
+        assert_eq!(events[0]["response"]["status"], "failed");
+        assert_eq!(events[0]["response"]["error"]["type"], "stream_error");
+        assert!(events[0]["response"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("24"));
     }
     use futures::{stream, StreamExt};
 
