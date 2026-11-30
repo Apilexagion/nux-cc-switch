@@ -194,16 +194,31 @@ pub async fn handle_streaming(
         format_headers(response.headers())
     );
     // 检查流式响应是否被压缩（SSE 通常不压缩，如果压缩则 SSE 解析会失败）
-    if let Some(encoding) = get_content_encoding(response.headers()) {
+    let stream_content_encoding = get_content_encoding(response.headers());
+    if let Some(encoding) = stream_content_encoding.as_deref() {
         log::warn!(
             "[{}] 流式响应含 content-encoding={encoding}，SSE 解析可能失败。\
-             上游在 accept-encoding 透传后压缩了 SSE 流。",
+             上游在 accept-encoding 透传后压缩了 SSE 流；model 回写对该流跳过。",
             ctx.tag
         );
     }
 
     let mut timeout_config = ctx.streaming_timeout_config();
-    let response_headers = prepare_streaming_headers(response.headers(), &mut timeout_config);
+    let mut response_headers = prepare_streaming_headers(response.headers(), &mut timeout_config);
+
+    // Claude /v1/messages 透传：把响应 model 回写为客户端请求 model。rewrite 会改变
+    // SSE 字节数，必须剥掉 Content-Length 等实体头，否则下游按旧长度截断/挂起。
+    // 压缩流的字节不是明文 SSE，按 UTF-8 事件边界重写会产出带 content-encoding 的
+    // 损坏文本；此时退回原样透传，而不是重写。
+    let force_response_model = if status.is_success() && stream_content_encoding.is_none() {
+        super::model_mapper::force_response_model_for_request(&ctx.app_type, &ctx.request_model)
+            .map(str::to_string)
+    } else {
+        None
+    };
+    if force_response_model.is_some() {
+        strip_entity_headers_for_rebuilt_body(&mut response_headers);
+    }
 
     let mut builder = axum::response::Response::builder().status(status);
 
@@ -218,14 +233,15 @@ pub async fn handle_streaming(
     // 创建使用量收集器；关闭 usage logging 时不要在流式热路径上解析每个 SSE event。
     let usage_collector = create_usage_collector(ctx, state, status.as_u16(), parser_config);
 
-    // 创建带日志和超时的透传流
-    let logged_stream = create_logged_passthrough_stream_with_terminal_hook(
+    // 创建带日志、超时与可选 model 回写的透传流
+    let logged_stream = create_logged_passthrough_stream_with_model_rewrite(
         stream,
         ctx.tag,
         usage_collector,
         timeout_config,
         connection_guard,
         terminal_hook,
+        force_response_model,
     );
 
     let body = axum::body::Body::from_stream(logged_stream);
@@ -343,6 +359,40 @@ pub async fn handle_non_streaming(
         }
     } else {
         log::debug!("[{}] usage logging 已关闭，跳过非流式 usage 解析", ctx.tag);
+    }
+
+    // Claude /v1/messages 透传：在 usage 解析之后把响应 model 写回客户端请求模型，
+    // 避免 Claude Code 因 message.model 与本轮请求 model 不一致而剥离带 signature 的 thinking。
+    let mut body_bytes = body_bytes;
+    if status.is_success() && get_content_encoding(&response_headers).is_none() {
+        if let Some(client_model) =
+            super::model_mapper::force_response_model_for_request(&ctx.app_type, &ctx.request_model)
+        {
+            if let Ok(mut json_value) = serde_json::from_slice::<Value>(&body_bytes) {
+                if super::model_mapper::rewrite_anthropic_response_model(
+                    &mut json_value,
+                    client_model,
+                ) {
+                    match serde_json::to_vec(&json_value) {
+                        Ok(rewritten) => {
+                            log::debug!(
+                                "[{}] response model rewritten to client request model={}",
+                                ctx.tag,
+                                client_model
+                            );
+                            body_bytes = Bytes::from(rewritten);
+                            strip_entity_headers_for_rebuilt_body(&mut response_headers);
+                        }
+                        Err(e) => {
+                            log::warn!(
+                                "[{}] failed to serialize rewritten response model body: {e}",
+                                ctx.tag
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // 构建响应
@@ -1355,6 +1405,27 @@ pub(crate) fn create_logged_passthrough_stream_with_terminal_hook(
     connection_guard: Option<ActiveConnectionGuard>,
     terminal_hook: Option<crate::proxy::hyper_client::SuccessTerminalHook>,
 ) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send {
+    create_logged_passthrough_stream_with_model_rewrite(
+        stream,
+        tag,
+        usage_collector,
+        timeout_config,
+        connection_guard,
+        terminal_hook,
+        None,
+    )
+}
+
+/// 创建带日志记录、超时控制及可选 Claude 响应 `model` 回写的透传流
+pub(crate) fn create_logged_passthrough_stream_with_model_rewrite(
+    stream: impl Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
+    tag: &'static str,
+    usage_collector: Option<SseUsageCollector>,
+    timeout_config: StreamingTimeoutConfig,
+    connection_guard: Option<ActiveConnectionGuard>,
+    terminal_hook: Option<crate::proxy::hyper_client::SuccessTerminalHook>,
+    force_response_model: Option<String>,
+) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send {
     create_logged_passthrough_stream_with_max_pending_bytes(
         stream,
         tag,
@@ -1362,10 +1433,12 @@ pub(crate) fn create_logged_passthrough_stream_with_terminal_hook(
         timeout_config,
         connection_guard,
         terminal_hook,
+        force_response_model,
         MAX_PENDING_SSE_BYTES,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_logged_passthrough_stream_with_max_pending_bytes(
     stream: impl Stream<Item = Result<Bytes, std::io::Error>> + Send + 'static,
     tag: &'static str,
@@ -1373,11 +1446,19 @@ fn create_logged_passthrough_stream_with_max_pending_bytes(
     timeout_config: StreamingTimeoutConfig,
     connection_guard: Option<ActiveConnectionGuard>,
     terminal_hook: Option<crate::proxy::hyper_client::SuccessTerminalHook>,
+    force_response_model: Option<String>,
     max_pending_sse_bytes: usize,
 ) -> impl Stream<Item = Result<Bytes, std::io::Error>> + Send {
     async_stream::stream! {
         let _conn_guard = connection_guard;
         let mut sse = SseBuffer::with_max_pending_bytes(max_pending_sse_bytes);
+        let force_model = force_response_model
+            .map(|model| model.trim().to_string())
+            .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("unknown"));
+        let mut rewrite_active = force_model.is_some();
+        // Keep wire rewriting separate from usage/loop inspection: after message_start
+        // the remaining bytes pass through unchanged, including incomplete UTF-8.
+        let mut rewrite_sse = SseBuffer::with_max_pending_bytes(max_pending_sse_bytes);
         let mut collector = usage_collector;
         let mut terminal_hook = terminal_hook;
         let mut terminal_tracker = SuccessTerminalTracker::default();
@@ -1503,6 +1584,41 @@ fn create_logged_passthrough_stream_with_max_pending_bytes(
                         }
                     }
 
+                    let bytes = if rewrite_active {
+                        if let Err(error) = rewrite_sse.try_push_bytes(&bytes) {
+                            yield Err(error);
+                            break 'outer;
+                        }
+                        while let Some(block) = rewrite_sse.next_block() {
+                            let event_text = block.to_string();
+                            let is_message_start = super::sse::split_sse_lines(&event_text)
+                                .iter()
+                                .find_map(|line| strip_sse_field(line, "event"))
+                                == Some("message_start")
+                                || event_text.contains("\"message_start\"");
+                            let mut output = super::model_mapper::rewrite_anthropic_sse_event_block(
+                                &event_text,
+                                force_model.as_deref().unwrap_or(""),
+                            );
+                            output.push_str("\n\n");
+                            yield Ok(Bytes::from(output));
+                            if is_message_start {
+                                rewrite_active = false;
+                                break;
+                            }
+                        }
+                        if rewrite_active {
+                            continue 'outer;
+                        }
+                        let remainder = rewrite_sse.take_pending_bytes();
+                        if remainder.is_empty() {
+                            continue 'outer;
+                        }
+                        Bytes::from(remainder)
+                    } else {
+                        bytes
+                    };
+
                     if keepalive.is_some() {
                         if let Some(complete) = buffer_complete_sse_frames(&mut pending_output, &bytes) {
                             yield Ok(complete);
@@ -1530,6 +1646,21 @@ fn create_logged_passthrough_stream_with_max_pending_bytes(
                             break 'outer;
                         }
                         observe_terminal_block(&mut terminal_tracker, &mut terminal_hook, &tail, true).await;
+                    }
+                    // Match the shared parser's EOF handling for a message_start
+                    // without a final blank line, preserving its original line ending.
+                    if rewrite_active {
+                        let tail = rewrite_sse.take_tail();
+                        if !tail.is_empty() {
+                            let body = tail.trim_end_matches(['\r', '\n']);
+                            let trailing = &tail[body.len()..];
+                            let mut output = super::model_mapper::rewrite_anthropic_sse_event_block(
+                                body,
+                                force_model.as_deref().unwrap_or(""),
+                            );
+                            output.push_str(trailing);
+                            yield Ok(Bytes::from(output));
+                        }
                     }
                     // Preserve an upstream tail without a final delimiter at EOF.
                     if !pending_output.is_empty() {
@@ -1810,6 +1941,74 @@ mod tests {
             serde_json::from_str::<Value>(data).unwrap()["delta"]["text"],
             "你好"
         );
+    }
+
+    #[tokio::test]
+    async fn model_rewrite_keeps_heartbeats_outside_partial_utf8_events() {
+        let original = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"upstream\",\"text\":\"你好\"}}\r\n\r\n";
+        let split = original.find('你').unwrap() + 1;
+        let upstream = async_stream::stream! {
+            yield Ok::<_, std::io::Error>(Bytes::copy_from_slice(&original.as_bytes()[..split]));
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+            yield Ok(Bytes::copy_from_slice(&original.as_bytes()[split..]));
+        };
+        let mut stream = Box::pin(create_logged_passthrough_stream_with_model_rewrite(
+            upstream,
+            "test",
+            None,
+            reliability_timeouts(1, true),
+            None,
+            None,
+            Some("client-model".to_string()),
+        ));
+        let heartbeat = tokio::time::timeout(Duration::from_secs(3), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            heartbeat.as_ref(),
+            crate::proxy::reliability::KEEPALIVE_COMMENT
+        );
+        let event = stream.next().await.unwrap().unwrap();
+        let text = std::str::from_utf8(&event).unwrap();
+        let data = super::super::sse::split_sse_lines(text)
+            .into_iter()
+            .find_map(|line| strip_sse_field(line, "data"))
+            .unwrap();
+        let message: Value = serde_json::from_str(data).unwrap();
+        assert_eq!(message["message"]["model"], "client-model");
+        assert_eq!(message["message"]["text"], "你好");
+        assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn model_rewrite_preserves_loop_guard_after_message_start() {
+        let head = Bytes::from_static(
+            b"event: message_start\ndata: {\"message\":{\"model\":\"upstream\"}}\n\n",
+        );
+        let delta =
+            Bytes::from_static(b"data: {\"delta\":{\"type\":\"text_delta\",\"text\":\"ha \"}}\n\n");
+        let upstream = futures::stream::iter(
+            std::iter::once(Ok::<_, std::io::Error>(head))
+                .chain((0..40).map(move |_| Ok(delta.clone()))),
+        );
+        let output: Vec<_> = create_logged_passthrough_stream_with_model_rewrite(
+            upstream,
+            "test",
+            None,
+            reliability_timeouts(0, true),
+            None,
+            None,
+            Some("client-model".to_string()),
+        )
+        .collect()
+        .await;
+        assert!(std::str::from_utf8(output[0].as_ref().unwrap())
+            .unwrap()
+            .contains("\"model\":\"client-model\""));
+        assert!(output.iter().any(Result::is_err));
+        assert!(output.len() < 41);
     }
 
     #[tokio::test]
@@ -3090,6 +3289,7 @@ mod tests {
             },
             None,
             None,
+            None,
             1024,
         );
         futures::pin_mut!(passthrough);
@@ -3159,5 +3359,280 @@ mod tests {
         let usage = TokenUsage::from_codex_stream_events_auto(&events).expect("usage parsed");
         assert_eq!(usage.input_tokens, 120);
         assert_eq!(usage.output_tokens, 450);
+    }
+
+    #[tokio::test]
+    async fn logged_passthrough_stream_rewrites_claude_model_after_usage_collection() {
+        let sse = concat!(
+            "event: message_start\n",
+            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"model\":\"grok-4.5-build-free\",\"content\":[],\"usage\":{\"input_tokens\":100,\"output_tokens\":1}}}\n\n",
+            "event: content_block_start\n",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\",\"signature\":\"sig_keep\"}}\n\n",
+            "event: message_delta\n",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":25}}\n\n",
+        );
+        // 故意按小字节切分，验证跨 chunk 半包 JSON 能正确重组与改写
+        let chunks: Vec<Result<Bytes, std::io::Error>> = sse
+            .as_bytes()
+            .chunks(19)
+            .map(|c| Ok(Bytes::copy_from_slice(c)))
+            .collect();
+
+        let collected = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let collector = SseUsageCollector::new(
+            std::time::Instant::now(),
+            Some(crate::proxy::handler_config::claude_stream_usage_event_filter),
+            {
+                let collected = collected.clone();
+                move |events, _| {
+                    *collected.lock().unwrap() = events;
+                }
+            },
+        );
+
+        let stream = create_logged_passthrough_stream_with_model_rewrite(
+            futures::stream::iter(chunks),
+            "Claude",
+            Some(collector),
+            StreamingTimeoutConfig {
+                first_byte_timeout: 0,
+                idle_timeout: 0,
+                keepalive_secs: 0,
+                loop_guard: false,
+            },
+            None,
+            None,
+            Some("claude-fable-5".to_string()),
+        );
+        futures::pin_mut!(stream);
+        let mut out = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            out.extend_from_slice(&chunk.expect("rewritten SSE chunk"));
+        }
+        let emitted = String::from_utf8(out).expect("valid utf8 SSE");
+
+        // 客户端收到的是改写后的 client request model，且 thinking/signature 完整保留
+        assert!(emitted.contains("\"model\":\"claude-fable-5\""));
+        assert!(!emitted.contains("grok-4.5-build-free"));
+        assert!(emitted.contains("\"signature\":\"sig_keep\""));
+
+        // usage 收集器看到的仍是上游真实 model，计费与日志不受改写影响
+        let events = collected.lock().unwrap().clone();
+        let usage = TokenUsage::from_claude_stream_events(&events).expect("usage parsed");
+        assert_eq!(usage.model.as_deref(), Some("grok-4.5-build-free"));
+        assert_eq!(usage.input_tokens, 100);
+        assert_eq!(usage.output_tokens, 25);
+    }
+
+    #[tokio::test]
+    async fn handle_streaming_strips_content_length_on_rewrite_and_skips_encoded_stream() {
+        use crate::app_config::AppType;
+        use crate::database::Database;
+        use crate::mode::stack::StackTarget;
+        use crate::provider::Provider;
+        use crate::proxy::handler_context::RequestContext;
+        use crate::proxy::server::ProxyState;
+        use http_body_util::BodyExt;
+
+        let state = ProxyState::for_test(Arc::new(Database::memory().unwrap()));
+        state.config.write().await.enable_logging = false;
+        let request = serde_json::json!({ "model": "claude-fable-5", "stream": true });
+        let ctx = RequestContext::new(
+            &state,
+            &request,
+            &HeaderMap::new(),
+            AppType::Claude,
+            "Claude",
+            "claude",
+            Some(StackTarget {
+                provider: Provider::with_id("p1".into(), "P1".into(), serde_json::json!({}), None),
+                upstream_model: "grok-4.5-build-free".into(),
+                original_model: "claude-fable-5".into(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        let sse = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"grok-4.5-build-free\",\"role\":\"assistant\",\"content\":[]}}\n\n";
+        let mut headers = HeaderMap::new();
+        headers.insert("content-type", "text/event-stream".parse().unwrap());
+        headers.insert("content-length", sse.len().to_string().parse().unwrap());
+        let resp = handle_streaming(
+            ProxyResponse::buffered(http::StatusCode::OK, headers, Bytes::from(sse)),
+            &ctx,
+            &state,
+            &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
+            None,
+        )
+        .await;
+        assert!(resp.headers().get("content-length").is_none());
+        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let text = String::from_utf8(bytes.to_vec()).unwrap();
+        assert!(text.contains("\"model\":\"claude-fable-5\""));
+        assert!(!text.contains("grok-4.5-build-free"));
+
+        // 压缩流（带 content-encoding）跳过改写，原样透传字节与头
+        let raw_encoded = Bytes::from_static(b"\x1f\x8b\x08\x00fake-gzip-bytes");
+        let mut encoded_headers = HeaderMap::new();
+        encoded_headers.insert("content-type", "text/event-stream".parse().unwrap());
+        encoded_headers.insert("content-encoding", "gzip".parse().unwrap());
+        let encoded_resp = handle_streaming(
+            ProxyResponse::buffered(http::StatusCode::OK, encoded_headers, raw_encoded.clone()),
+            &ctx,
+            &state,
+            &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
+            None,
+        )
+        .await;
+        assert_eq!(encoded_resp.headers()["content-encoding"], "gzip");
+        let encoded_out = encoded_resp.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(encoded_out, raw_encoded);
+    }
+
+    #[tokio::test]
+    async fn handle_non_streaming_rewrites_claude_model_and_strips_content_length() {
+        use crate::app_config::AppType;
+        use crate::database::Database;
+        use crate::mode::stack::StackTarget;
+        use crate::provider::Provider;
+        use crate::proxy::handler_context::RequestContext;
+        use crate::proxy::server::ProxyState;
+        use http_body_util::BodyExt;
+
+        let state = ProxyState::for_test(Arc::new(Database::memory().unwrap()));
+        state.config.write().await.enable_logging = false;
+        let request = serde_json::json!({ "model": "claude-fable-5", "stream": false });
+        let ctx = RequestContext::new(
+            &state,
+            &request,
+            &HeaderMap::new(),
+            AppType::Claude,
+            "Claude",
+            "claude",
+            Some(StackTarget {
+                provider: Provider::with_id("p1".into(), "P1".into(), serde_json::json!({}), None),
+                upstream_model: "grok-4.5-build-free".into(),
+                original_model: "claude-fable-5".into(),
+            }),
+        )
+        .await
+        .unwrap();
+
+        let body = serde_json::json!({
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "model": "grok-4.5-build-free",
+            "content": [
+                { "type": "thinking", "thinking": "reason", "signature": "sig_1" },
+                { "type": "text", "text": "ok" }
+            ],
+            "usage": { "input_tokens": 10, "output_tokens": 5 }
+        })
+        .to_string();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-type", "application/json".parse().unwrap());
+        headers.insert("content-length", body.len().to_string().parse().unwrap());
+
+        let resp = handle_non_streaming(
+            ProxyResponse::buffered(http::StatusCode::OK, headers, Bytes::from(body)),
+            &ctx,
+            &state,
+            &crate::proxy::handler_config::CLAUDE_PARSER_CONFIG,
+            None,
+        )
+        .await
+        .unwrap();
+        assert!(resp.headers().get("content-length").is_none());
+        let out_bytes = resp.into_body().collect().await.unwrap().to_bytes();
+        let out_json: Value = serde_json::from_slice(&out_bytes).unwrap();
+        assert_eq!(out_json["model"], "claude-fable-5");
+        assert_eq!(out_json["content"][0]["signature"], "sig_1");
+    }
+
+    #[tokio::test]
+    async fn logged_passthrough_stream_switches_to_raw_passthrough_after_message_start() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
+        let upstream = async_stream::stream! {
+            while let Some(item) = rx.recv().await {
+                yield item;
+            }
+        };
+        let stream = create_logged_passthrough_stream_with_model_rewrite(
+            upstream,
+            "Claude",
+            None,
+            StreamingTimeoutConfig {
+                first_byte_timeout: 0,
+                idle_timeout: 0,
+                keepalive_secs: 0,
+                loop_guard: false,
+            },
+            None,
+            None,
+            Some("claude-fable-5".to_string()),
+        );
+        futures::pin_mut!(stream);
+
+        tx.send(Ok(Bytes::from(
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"grok-4.5-build-free\"}}\n\n",
+        )))
+        .await
+        .unwrap();
+        let first = stream.next().await.unwrap().unwrap();
+        let first_text = String::from_utf8(first.to_vec()).unwrap();
+        assert!(first_text.contains("\"model\":\"claude-fable-5\""));
+
+        // 单行心跳注释（无尾随空行）必须在 message_start 后立刻透传，不能卡在缓冲区等待空行或 EOF
+        tx.send(Ok(Bytes::from(": keepalive\n"))).await.unwrap();
+        let keepalive = tokio::time::timeout(Duration::from_secs(1), stream.next())
+            .await
+            .expect("keepalive should not stall")
+            .unwrap()
+            .unwrap();
+        assert_eq!(keepalive, Bytes::from(": keepalive\n"));
+
+        drop(tx);
+        assert!(stream.next().await.is_none());
+    }
+
+    #[tokio::test]
+    async fn logged_passthrough_stream_preserves_split_multibyte_utf8_across_passthrough_handoff() {
+        let full = concat!(
+            "event: message_start\n",
+            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"m1\",\"model\":\"grok-4.5-build-free\"}}\n\n",
+            "event: content_block_delta\n",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"中文\"}}\n\n",
+        );
+        let zhong_start = full.find('中').unwrap();
+        // Cut chunk 1 right after the first byte of '中' (mid-UTF-8 character)
+        let split_at = zhong_start + 1;
+        let chunk1 = Bytes::copy_from_slice(&full.as_bytes()[..split_at]);
+        let chunk2 = Bytes::copy_from_slice(&full.as_bytes()[split_at..]);
+
+        let stream = create_logged_passthrough_stream_with_model_rewrite(
+            futures::stream::iter(vec![Ok::<_, std::io::Error>(chunk1), Ok(chunk2)]),
+            "Claude",
+            None,
+            StreamingTimeoutConfig {
+                first_byte_timeout: 0,
+                idle_timeout: 0,
+                keepalive_secs: 0,
+                loop_guard: false,
+            },
+            None,
+            None,
+            Some("claude-fable-5".to_string()),
+        );
+        futures::pin_mut!(stream);
+        let mut out = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            out.extend_from_slice(&chunk.expect("stream chunk"));
+        }
+        let emitted = String::from_utf8(out).expect("output must remain valid UTF-8");
+        assert!(emitted.contains("\"model\":\"claude-fable-5\""));
+        assert!(!emitted.contains("grok-4.5-build-free"));
+        assert!(emitted.contains("\"text\":\"中文\""));
+        assert!(!emitted.contains('\u{FFFD}'));
     }
 }
