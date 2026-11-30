@@ -104,7 +104,10 @@ jobs:
               - "src-tauri/src/commands/workbuddy_account.rs"
               - "src-tauri/src/lib.rs"
               - "src-tauri/src/lightweight.rs"
+              - "src-tauri/src/macos_keychain.rs"
               - "src-tauri/src/macos_tray_window.rs"
+              - "src-tauri/src/rex_terminal.rs"
+              - "src-tauri/src/commands/shell_wrapper.rs"
               - "src-tauri/src/mode/operation.rs"
               - "src-tauri/src/omp_config.rs"
               - "src-tauri/src/services/*_account/**"
@@ -560,7 +563,7 @@ jobs:
       # 只缓存依赖：本仓库的 crate 每次都要重编，缓存它只会让缓存变大、恢复变慢。
       # key 自带 OS、rustc 版本和 Cargo.lock；shared-key 让 wsl2-nightly 能读到 Windows 这份。
       # backend-v3：对齐 CARGO_PROFILE_DEV_DEBUG=0 与 Linux lld 链接器后的缓存指纹。
-      # 只有 main 保存：PR 能读 main 的缓存，PR 自己存的别人读不到，三个系统一份约 3 GB，
+      # main 和 fork 集成分支保存：PR 自己存的别人读不到，三个系统一份约 3 GB，
       # 存下来只会把 main 的缓存挤出仓库 10 GB 的配额。
       - name: Cache Rust dependencies
         uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2

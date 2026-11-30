@@ -3449,6 +3449,7 @@ mod tests {
                 upstream_model: "grok-4.5-build-free".into(),
                 original_model: "claude-fable-5".into(),
             }),
+            None,
         )
         .await
         .unwrap();
@@ -3514,6 +3515,7 @@ mod tests {
                 upstream_model: "grok-4.5-build-free".into(),
                 original_model: "claude-fable-5".into(),
             }),
+            None,
         )
         .await
         .unwrap();
