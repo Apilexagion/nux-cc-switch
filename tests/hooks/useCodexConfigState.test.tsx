@@ -48,7 +48,9 @@ describe("useCodexConfigState", () => {
       lite: false,
     });
     expect(result.current.codexCatalogModels[1]).toMatchObject({ fast: true });
-    expect(result.current.codexAutoReviewModel).toBe("reviewer-outside-catalog");
+    expect(result.current.codexAutoReviewModel).toBe(
+      "reviewer-outside-catalog",
+    );
     expect(result.current.shouldSaveCodexAutoReviewModel).toBe(true);
   });
 

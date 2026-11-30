@@ -758,9 +758,9 @@ mod tests {
 
         // Split between the two CR bytes of `\r\r`
         let mut split_sse = SseBuffer::new();
-        split_sse.push_bytes(b"data: first\r");
+        split_sse.push_bytes(b"data: first\r").unwrap();
         assert!(split_sse.next_block().is_none());
-        split_sse.push_bytes(b"\rdata: second\r\r");
+        split_sse.push_bytes(b"\rdata: second\r\r").unwrap();
         assert_eq!(
             drain_blocks(&mut split_sse),
             ["data: first", "data: second"]
@@ -775,7 +775,7 @@ mod tests {
         // Cut right after the first byte of '中' (3-byte UTF-8 sequence)
         let split_at = zhong_start + 1;
 
-        sse.push_bytes(&full.as_bytes()[..split_at]);
+        sse.push_bytes(&full.as_bytes()[..split_at]).unwrap();
         assert_eq!(sse.next_block(), Some("data: first"));
 
         let pending = sse.take_pending_bytes();
