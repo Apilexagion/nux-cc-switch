@@ -556,7 +556,6 @@ impl AgyAccountManager {
 
     // ---------- 状态与切换 ----------
 
-    /// 列出账号，并顺手把钥匙串里的最新登录收回来（agy 续期后的 access token、还没收录的号）。
     /// 查看账号。只刷新已收录的号：钥匙串里没收录过的登录不自动收进账号表（与其他应用
     /// 默认不读取一致），只报出它的名字，由用户点「收录当前账号」显式收进来。
     pub async fn status(&self) -> Result<AgyAccountStatus, AppError> {
@@ -591,7 +590,7 @@ impl AgyAccountManager {
         if !keychain::supported() {
             return Err(keychain::unsupported_error());
         }
-        let mut store = self.store.lock().await;
+        let mut store = self.lock_store().await?;
         let live = self.read_live(&store, false).await?;
         match &live {
             LiveLogin::None => return Err(not_logged_in()),

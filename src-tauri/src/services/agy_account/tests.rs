@@ -94,6 +94,7 @@ async fn malformed_account_store_blocks_updates_and_can_be_repaired_in_place() {
     set_live(&login, &credential("current", "placeholder-access"));
     assert!(manager.status().await.is_err());
     assert!(manager.remove_all().await.is_err());
+    assert!(manager.import_current().await.is_err());
     assert_eq!(std::fs::read(&path).unwrap(), damaged);
     assert_eq!(*login.writes.lock().unwrap(), 0);
     std::fs::write(&path, serde_json::to_vec(&StoreFile::default()).unwrap()).unwrap();
@@ -252,7 +253,7 @@ mod switching {
         let status = manager.status().await.unwrap();
         assert_eq!(status.current_account_id.as_deref(), Some("alice"));
         assert_eq!(status.uncollected_login, None);
-        let store = manager.store.lock().await;
+        let store = manager.lock_store().await.unwrap();
         assert_eq!(
             store.accounts["alice"].credential["token"]["access_token"],
             "renewed"
@@ -1146,7 +1147,7 @@ mod running_guard_and_scope {
 
         manager.start_login().await.unwrap();
         assert!(!dir.path().join(STASH_FILENAME).exists());
-        let store = manager.store.lock().await;
+        let store = manager.lock_store().await.unwrap();
         assert_eq!(
             store.accounts["alice"].credential["token"]["access_token"],
             "renewed"
