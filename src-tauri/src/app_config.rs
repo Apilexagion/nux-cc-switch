@@ -1227,14 +1227,14 @@ mod tests {
     }
 
     #[test]
-    fn agy_supports_native_resources_without_model_proxy_stack_or_profile() {
+    fn agy_supports_native_resources_and_proxy_stack_without_profile() {
         let app = AppType::Agy;
         assert!(AppType::all().any(|candidate| candidate == app));
         assert!(!app.is_additive_mode());
-        assert!(!app.supports_local_proxy());
-        assert!(!app.has_route_mode());
-        assert!(!app.spec().stack);
-        assert!(crate::proxy::providers::get_adapter(&app).is_none());
+        assert!(app.supports_local_proxy());
+        assert!(app.has_route_mode());
+        assert!(app.spec().stack);
+        assert!(crate::proxy::providers::get_adapter(&app).is_some());
         assert!(crate::services::profile::ProfileScope::for_app(&app).is_none());
         assert!(
             crate::services::profile::PerApp::<Option<String>>::default()

@@ -1746,10 +1746,10 @@ fn migration_v22_to_v23_preserves_existing_omp_and_other_app_flags() {
 fn migration_v22_to_v23_rolls_back_omp_column_and_version_then_can_retry() {
     use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
-    fn deny_proxy_config_alter(context: AuthContext<'_>) -> Authorization {
+    fn deny_prompt_repair(context: AuthContext<'_>) -> Authorization {
         match context.action {
             AuthAction::AlterTable {
-                table_name: "proxy_config",
+                table_name: "prompts",
                 ..
             } => Authorization::Deny,
             _ => Authorization::Allow,
@@ -1761,20 +1761,29 @@ fn migration_v22_to_v23_rolls_back_omp_column_and_version_then_can_retry() {
         "CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, enabled_pi BOOLEAN, enabled_kimi BOOLEAN);
          CREATE TABLE skills (id TEXT PRIMARY KEY);
          CREATE TABLE proxy_config (app_type TEXT PRIMARY KEY);
+         CREATE TABLE prompts (id TEXT PRIMARY KEY);
          INSERT INTO mcp_servers VALUES ('m', 1, 1);",
     )
     .expect("seed v22 fixture");
     Database::set_user_version(&conn, 22).expect("set old schema version");
-    // Reject fork-column repair after native columns and the schema version advanced.
-    conn.authorizer(Some(deny_proxy_config_alter));
-    Database::apply_schema_migrations_on_conn(&conn).expect_err("schema repair must fail");
+    // v30 rebuilds proxy_config before the final fork repair. Reject prompts repair
+    // so native columns, that table rebuild and the schema version must all roll back.
+    conn.authorizer(Some(deny_prompt_repair));
+    let error = Database::apply_schema_migrations_on_conn(&conn)
+        .expect_err("post-migration prompts repair must fail");
     conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
+    assert!(error.to_string().contains("append_content"));
     assert!(conn.is_autocommit());
     assert_eq!(Database::get_user_version(&conn).unwrap(), 22);
     assert!(!Database::has_column(&conn, "mcp_servers", "enabled_omp").unwrap());
+    assert!(!Database::has_column(&conn, "mcp_servers", "enabled_mcode").unwrap());
+    assert!(!Database::has_column(&conn, "proxy_config", "codex_chatgpt_auth_takeover").unwrap());
+    assert!(!Database::has_column(&conn, "prompts", "append_content").unwrap());
 
     Database::apply_schema_migrations_on_conn(&conn).expect("retry migrations");
     assert_eq!(Database::get_user_version(&conn).unwrap(), SCHEMA_VERSION);
+    assert!(Database::has_column(&conn, "prompts", "append_content").unwrap());
+    assert!(Database::has_column(&conn, "proxy_config", "codex_chatgpt_auth_takeover").unwrap());
     let flags: (bool, bool, bool) = conn
         .query_row(
             "SELECT enabled_pi, enabled_kimi, enabled_omp FROM mcp_servers WHERE id = 'm'",
@@ -1905,7 +1914,6 @@ fn migration_from_v24_adds_copilot_and_workbuddy_flags_without_changing_dsh_stat
     Database::apply_schema_migrations_on_conn(&conn).expect("upgrade v24 database");
     // v24 → v25（Copilot）→ v26（WorkBuddy）→ v28（CodeBuddy）
     assert_eq!(Database::get_user_version(&conn).unwrap(), SCHEMA_VERSION);
-    assert_eq!(SCHEMA_VERSION, 29);
     for table in ["mcp_servers", "skills"] {
         let flags: (bool, bool, bool, bool) = conn
             .query_row(

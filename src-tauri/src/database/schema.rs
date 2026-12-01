@@ -5776,10 +5776,10 @@ mod tests {
     fn kimi_migration_rolls_back_schema_and_version_then_can_retry() -> Result<(), AppError> {
         use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
-        fn deny_proxy_config_alter(context: AuthContext<'_>) -> Authorization {
+        fn deny_prompt_repair(context: AuthContext<'_>) -> Authorization {
             match context.action {
                 AuthAction::AlterTable {
-                    table_name: "proxy_config",
+                    table_name: "prompts",
                     ..
                 } => Authorization::Deny,
                 _ => Authorization::Allow,
@@ -5791,18 +5791,20 @@ mod tests {
             "CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, enabled_codex BOOLEAN);
              CREATE TABLE skills (id TEXT PRIMARY KEY, enabled_claude BOOLEAN);
              CREATE TABLE proxy_config (app_type TEXT PRIMARY KEY);
+             CREATE TABLE prompts (id TEXT PRIMARY KEY);
              INSERT INTO mcp_servers VALUES ('m', 1);
              INSERT INTO skills VALUES ('s', 1);",
         )?;
         Database::set_user_version(&conn, 21)?;
-        // Fail the post-migration fork-column repair, after both Kimi columns and
-        // user_version=SCHEMA_VERSION have already been written inside the savepoint.
-        conn.authorizer(Some(deny_proxy_config_alter));
+        // v30 rebuilds proxy_config with the fork column already present. Fail the
+        // final prompts repair instead, after Kimi columns, that rebuild and the
+        // current user_version have all been written inside the savepoint.
+        conn.authorizer(Some(deny_prompt_repair));
         let error = Database::apply_schema_migrations_on_conn(&conn)
             .expect_err("post-migration schema repair must fail");
         conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
 
-        assert!(error.to_string().contains("codex_chatgpt_auth_takeover"));
+        assert!(error.to_string().contains("append_content"));
         assert!(
             conn.is_autocommit(),
             "failed migration must release its savepoint"
@@ -5812,9 +5814,21 @@ mod tests {
             assert!(!Database::has_column(&conn, table, "enabled_kimi")?);
             assert!(!Database::has_column(&conn, table, "enabled_mcode")?);
         }
+        assert!(!Database::has_column(
+            &conn,
+            "proxy_config",
+            "codex_chatgpt_auth_takeover"
+        )?);
+        assert!(!Database::has_column(&conn, "prompts", "append_content")?);
 
         Database::apply_schema_migrations_on_conn(&conn)?;
         assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        assert!(Database::has_column(&conn, "prompts", "append_content")?);
+        assert!(Database::has_column(
+            &conn,
+            "proxy_config",
+            "codex_chatgpt_auth_takeover"
+        )?);
         for (table, flag) in [
             ("mcp_servers", "enabled_codex"),
             ("skills", "enabled_claude"),
