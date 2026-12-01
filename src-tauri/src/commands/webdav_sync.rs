@@ -59,8 +59,10 @@ impl SyncBackend for WebDavBackend {
         db: &'a Database,
         settings: &'a mut WebDavSyncSettings,
         token: Option<&'a str>,
+        allow_plaintext_overwrite: bool,
     ) -> Result<Value, AppError> {
-        webdav_sync_service::upload_checked(db, settings, token, false).await
+        webdav_sync_service::upload_checked(db, settings, token, false, allow_plaintext_overwrite)
+            .await
     }
     async fn download<'a>(
         db: &'a Database,
@@ -86,8 +88,14 @@ pub async fn webdav_test_connection(
 pub async fn webdav_sync_upload(
     state: State<'_, AppState>,
     token: Option<String>,
+    #[allow(non_snake_case)] allowPlaintextOverwrite: Option<bool>,
 ) -> Result<Value, String> {
-    sync_support::sync_upload::<WebDavBackend>(&state, token).await
+    sync_support::sync_upload::<WebDavBackend>(
+        &state,
+        token,
+        allowPlaintextOverwrite.unwrap_or(false),
+    )
+    .await
 }
 
 #[tauri::command]

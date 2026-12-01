@@ -56,8 +56,9 @@ impl SyncBackend for S3Backend {
         db: &'a Database,
         settings: &'a mut S3SyncSettings,
         token: Option<&'a str>,
+        allow_plaintext_overwrite: bool,
     ) -> Result<Value, AppError> {
-        s3_sync_service::upload_checked(db, settings, token, false).await
+        s3_sync_service::upload_checked(db, settings, token, false, allow_plaintext_overwrite).await
     }
     async fn download<'a>(
         db: &'a Database,
@@ -83,8 +84,10 @@ pub async fn s3_test_connection(
 pub async fn s3_sync_upload(
     state: State<'_, AppState>,
     token: Option<String>,
+    #[allow(non_snake_case)] allowPlaintextOverwrite: Option<bool>,
 ) -> Result<Value, String> {
-    sync_support::sync_upload::<S3Backend>(&state, token).await
+    sync_support::sync_upload::<S3Backend>(&state, token, allowPlaintextOverwrite.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]

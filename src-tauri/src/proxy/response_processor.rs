@@ -814,6 +814,7 @@ pub(crate) fn create_usage_collector(
     // Fork：把本次请求归因到发起它的局域网网关密钥，供 per-key 配额统计。
     let gateway_key_id = ctx.gateway_key_id.clone();
     let diagnostics = ctx.diagnostics.clone();
+    let usage_request_id = ctx.usage_request_id.clone();
 
     Some(SseUsageCollector::new(
         start_time,
@@ -830,6 +831,7 @@ pub(crate) fn create_usage_collector(
                 let outbound_model = fallback_model.clone();
                 let gateway_key_id = gateway_key_id.clone();
                 let diagnostics = diagnostics.clone();
+                let usage_request_id = usage_request_id.clone();
 
                 tokio::spawn(async move {
                     log_usage_internal(
@@ -848,6 +850,7 @@ pub(crate) fn create_usage_collector(
                         Some(session_id),
                         gateway_key_id,
                         diagnostics,
+                        usage_request_id,
                     )
                     .await;
                 });
@@ -861,6 +864,7 @@ pub(crate) fn create_usage_collector(
                 let outbound_model = fallback_model.clone();
                 let gateway_key_id = gateway_key_id.clone();
                 let diagnostics = diagnostics.clone();
+                let usage_request_id = usage_request_id.clone();
 
                 tokio::spawn(async move {
                     log_usage_internal(
@@ -879,6 +883,7 @@ pub(crate) fn create_usage_collector(
                         Some(session_id),
                         gateway_key_id,
                         diagnostics,
+                        usage_request_id,
                     )
                     .await;
                 });
@@ -917,6 +922,7 @@ fn spawn_log_usage(
     let session_id = ctx.session_id.clone();
     let gateway_key_id = ctx.gateway_key_id.clone();
     let diagnostics = ctx.diagnostics.clone();
+    let usage_request_id = ctx.usage_request_id.clone();
 
     tokio::spawn(async move {
         log_usage_internal(
@@ -935,6 +941,7 @@ fn spawn_log_usage(
             Some(session_id),
             gateway_key_id,
             diagnostics,
+            usage_request_id,
         )
         .await;
     });
@@ -978,15 +985,34 @@ async fn log_usage_internal(
     session_id: Option<String>,
     gateway_key_id: Option<String>,
     diagnostics: Option<super::diagnostics::DiagnosticHandle>,
+    request_id: Option<String>,
 ) {
     use super::usage::logger::UsageLogger;
 
-    let diagnostic_logging = usage_logging_enabled(state);
+    let mut diagnostic_logging = usage_logging_enabled(state);
     if !diagnostic_logging && gateway_key_id.is_none() {
         return;
     }
-    let dedup_scope = super::usage::parser::dedup_scope_for_app(app_type, provider_id);
-    let request_id = usage.dedup_request_id(dedup_scope);
+    // Antigravity 的会话日志导入也记这些请求（`agy:<会话>:<步骤>`）。代理这一份只在能用同一个
+    // ID 时记（genai 请求的 `labels`，见 `handle_agy`）：同 ID 的两份以代理为准，后到的一方
+    // 跳过或替换。openai 请求没有会话标识，对不上，记了就是两遍，成功请求留给会话导入。没有
+    // Token 的也不记：记下这个 ID，会话导入就会跳过这一步，把会话里的用量丢掉。
+    let request_id = if app_type == crate::app_config::AppType::Agy.as_str() {
+        match request_id {
+            Some(id) if usage.has_billable_tokens() => id,
+            None if gateway_key_id.is_some() && usage.has_billable_tokens() => {
+                // OpenAI 没有可与会话导入对齐的 ID，仍须扣除网关密钥配额；只写独立账本，
+                // 不再生成一条会与会话导入重复的请求日志。
+                diagnostic_logging = false;
+                let dedup_scope = super::usage::parser::dedup_scope_for_app(app_type, provider_id);
+                usage.dedup_request_id(dedup_scope)
+            }
+            _ => return,
+        }
+    } else {
+        let dedup_scope = super::usage::parser::dedup_scope_for_app(app_type, provider_id);
+        request_id.unwrap_or_else(|| usage.dedup_request_id(dedup_scope))
+    };
     if let Some(diagnostics) = diagnostics {
         for &receipt in &diagnostics.intent_receipts {
             let cached = if (200..300).contains(&status_code) {
@@ -2189,6 +2215,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )
             .await;
         }
@@ -2842,6 +2869,7 @@ mod tests {
             None,
             None,
             Some(diagnostics.clone()),
+            None,
         )
         .await;
         assert!(diagnostics.snapshot("session:msg-diagnostics").is_some());
@@ -2936,6 +2964,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         )
         .await;
 
@@ -2955,6 +2984,109 @@ mod tests {
             Decimal::from_str(&total_cost).unwrap(),
             Decimal::from_str("1").unwrap()
         );
+        Ok(())
+    }
+
+    /// Antigravity 只记能和会话日志对上 ID 的成功请求（genai 的 `labels`），而且要有 Token；
+    /// 别的留给会话导入，免得记两遍或把会话里的那一步挡掉。
+    #[tokio::test]
+    async fn agy_usage_is_logged_only_under_the_session_log_id() -> Result<(), AppError> {
+        let db = Arc::new(Database::memory()?);
+        let state = build_state(db.clone());
+        let usage = TokenUsage {
+            input_tokens: 10,
+            output_tokens: 2,
+            ..Default::default()
+        };
+        for (id, usage) in [
+            (None, usage.clone()),
+            (Some("agy:s:2"), TokenUsage::default()),
+            (Some("agy:s:4"), usage),
+        ] {
+            log_usage_internal(
+                &state,
+                "packy",
+                rust_decimal::Decimal::ONE,
+                "agy",
+                "gemini-4-argon",
+                "gemini-4-argon",
+                "gemini-4-argon",
+                usage,
+                10,
+                None,
+                true,
+                200,
+                Some("session".into()),
+                None,
+                None,
+                id.map(str::to_string),
+            )
+            .await;
+        }
+        let conn = crate::database::lock_conn!(db.conn);
+        let ids: Vec<String> = conn
+            .prepare("SELECT request_id FROM proxy_request_logs")
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| row.get(0))?
+                    .collect::<Result<_, _>>()
+            })
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        assert_eq!(ids, ["agy:s:4"]);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn agy_gateway_usage_without_session_id_keeps_quota_without_duplicate_logs(
+    ) -> Result<(), AppError> {
+        let db = Arc::new(Database::memory()?);
+        let state = build_state(db.clone());
+        for logging in [true, false] {
+            {
+                let conn = crate::database::lock_conn!(db.conn);
+                conn.execute(
+                    "UPDATE proxy_config SET enable_logging = ?1",
+                    [i64::from(logging)],
+                )?;
+            }
+            for _ in 0..2 {
+                log_usage_internal(
+                    &state,
+                    "relay",
+                    rust_decimal::Decimal::ONE,
+                    "agy",
+                    "model",
+                    "model",
+                    "model",
+                    TokenUsage {
+                        message_id: Some(format!("agy-openai-{logging}")),
+                        input_tokens: 10,
+                        output_tokens: 2,
+                        ..Default::default()
+                    },
+                    10,
+                    None,
+                    false,
+                    200,
+                    None,
+                    Some("key-agy".into()),
+                    None,
+                    None,
+                )
+                .await;
+            }
+        }
+        let conn = crate::database::lock_conn!(db.conn);
+        let diagnostics: i64 =
+            conn.query_row("SELECT COUNT(*) FROM proxy_request_logs", [], |row| {
+                row.get(0)
+            })?;
+        let (rows, tokens): (i64, i64) = conn.query_row(
+            "SELECT COUNT(*), SUM(billable_tokens) FROM forkdb.gateway_usage_ledger WHERE gateway_key_id = 'key-agy'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(diagnostics, 0);
+        assert_eq!((rows, tokens), (2, 24));
         Ok(())
     }
 
@@ -3004,6 +3136,7 @@ mod tests {
             None,
             false,
             200,
+            None,
             None,
             None,
             None,
@@ -3103,6 +3236,7 @@ mod tests {
                 None,
                 false,
                 200,
+                None,
                 None,
                 None,
                 None,

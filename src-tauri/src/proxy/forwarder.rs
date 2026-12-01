@@ -2265,7 +2265,7 @@ impl RequestForwarder {
             }
         }
         let before_rewrite_model = mapped_body.get("model").cloned();
-        let mut gemini_url_model = matches!(app_type, AppType::Gemini)
+        let mut gemini_url_model = matches!(app_type, AppType::Gemini | AppType::Agy)
             .then(|| super::handler_context::extract_gemini_model_from_path(endpoint))
             .flatten();
         if self.request_rewrite.is_active() {
@@ -2295,11 +2295,12 @@ impl RequestForwarder {
             super::smart_intent::apply_effort(app_type, &mut mapped_body, effort);
         }
         if let Some(model) = smart.map(|t| &t.model).or(self.intent_model.as_ref()) {
-            if matches!(app_type, AppType::Gemini) {
-                if gemini_url_model.is_some() {
-                    gemini_url_model = Some(model.clone());
-                }
-            } else if let Some(obj) = mapped_body.as_object_mut() {
+            if gemini_url_model.is_some() {
+                gemini_url_model = Some(model.clone());
+            } else if let Some(obj) = mapped_body
+                .as_object_mut()
+                .filter(|_| !matches!(app_type, AppType::Gemini))
+            {
                 obj.insert("model".to_string(), Value::String(model.clone()));
             }
         }
@@ -2689,6 +2690,7 @@ impl RequestForwarder {
         // 记录映射后的出站模型名（此时 mapped_body 已完成接管映射 / [1m] 剥离 /
         // Copilot 归一化）。格式转换后若 body 仍带 model 字段会在下方刷新覆盖；
         // gemini_native 等模型在 URL 中的格式则保留此处的转换前真值。
+        let model_is_in_url = gemini_url_model.is_some();
         let mut outbound_model = gemini_url_model.or_else(|| {
             mapped_body
                 .get("model")
@@ -3096,11 +3098,12 @@ impl RequestForwarder {
         if privacy_dirty {
             self.apply_privacy_filter(app_type, &mut filtered_body, "upstream");
         }
-        // 出站 body 定稿后刷新真值（覆盖 Codex chat 上游模型覆写、转换层模型改写）
+        // 出站 body 定稿后刷新真值（覆盖 Codex chat 上游模型覆写、转换层模型改写）。
+        // Gemini / AGY GenAI 的模型已经写进 URL，JSON 的 model 不能覆盖真实计价归因。
         if let Some(m) = filtered_body
             .get("model")
             .and_then(|m| m.as_str())
-            .filter(|m| !m.is_empty())
+            .filter(|m| !model_is_in_url && !m.is_empty())
         {
             outbound_model = Some(m.to_string());
         }
@@ -3288,11 +3291,8 @@ impl RequestForwarder {
             codex_official_auth_passthrough,
             codex_impersonate_claude_code,
             codex_responses_to_anthropic,
-            codex_responses_to_chat,
-            codex_stack_request,
             codex_unmanaged_upstream: matches!(app_type, AppType::Codex)
                 && !provider.is_codex_oauth(),
-            effective_endpoint: &effective_endpoint,
             force_identity_encoding,
             is_copilot,
             custom_user_agent,
@@ -3336,6 +3336,13 @@ impl RequestForwarder {
                 .and_then(|meta| meta.local_proxy_request_overrides.as_ref()),
             is_copilot,
         );
+
+        if matches!(app_type, AppType::Agy) {
+            apply_agy_row_headers(
+                &mut ordered_headers,
+                crate::proxy::providers::agy::upstream_headers(provider),
+            );
+        }
 
         // 托管 OAuth 的 workspace 由账号绑定决定，覆盖客户端或本地代理配置的旧值。
         if let Some(ref account_id) = codex_oauth_account_id {

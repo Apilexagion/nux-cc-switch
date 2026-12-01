@@ -136,8 +136,10 @@ import { KimiProviderForm } from "./KimiProviderForm";
 import { CopilotProviderForm } from "./CopilotProviderForm";
 import { AgyAccountSelect } from "./AgyOAuthSection";
 import {
+  AGY_MODEL_ISSUE_KEYS,
   AgyGatewayFields,
   agyGatewayFromSettings,
+  agyGatewayIssue,
   agyGatewayToSettings,
   type AgyGatewayDraft,
 } from "./AgyGatewayFields";
@@ -1639,6 +1641,21 @@ function ProviderFormFull({
 
     if (agyLiveConfigError) {
       toast.error(agyLiveConfigError);
+      return;
+    }
+
+    // agy 收到不合要求的上下文 / 输出上限时每次对话都报错，保存前拦下
+    const agyIssue =
+      appId === "agy" && category !== "official"
+        ? agyGatewayIssue(agyGateway)
+        : null;
+    if (agyIssue) {
+      toast.error(
+        t("provider.form.agy.modelIssue", {
+          model: agyIssue.model,
+          reason: t(AGY_MODEL_ISSUE_KEYS[agyIssue.issue]),
+        }),
+      );
       return;
     }
 

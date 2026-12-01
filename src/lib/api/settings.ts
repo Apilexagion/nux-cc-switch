@@ -33,6 +33,7 @@ export interface WebDavSyncResult {
 }
 
 export interface SyncPreview {
+  opaqueRemote?: boolean;
   token: string;
   total: number;
   changes: { group: string; name: string; action: string }[];
@@ -205,8 +206,14 @@ export const settingsApi = {
     });
   },
 
-  async webdavSyncUpload(token?: string): Promise<WebDavSyncResult> {
-    return await invoke("webdav_sync_upload", { token: token ?? null });
+  async webdavSyncUpload(
+    token?: string,
+    allowPlaintextOverwrite = false,
+  ): Promise<WebDavSyncResult> {
+    return await invoke("webdav_sync_upload", {
+      token: token ?? null,
+      allowPlaintextOverwrite,
+    });
   },
 
   async webdavSyncDownload(token?: string): Promise<WebDavSyncResult> {
@@ -245,8 +252,14 @@ export const settingsApi = {
     });
   },
 
-  async s3SyncUpload(token?: string): Promise<WebDavSyncResult> {
-    return await invoke("s3_sync_upload", { token: token ?? null });
+  async s3SyncUpload(
+    token?: string,
+    allowPlaintextOverwrite = false,
+  ): Promise<WebDavSyncResult> {
+    return await invoke("s3_sync_upload", {
+      token: token ?? null,
+      allowPlaintextOverwrite,
+    });
   },
 
   async s3SyncDownload(token?: string): Promise<WebDavSyncResult> {

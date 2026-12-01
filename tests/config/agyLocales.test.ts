@@ -40,8 +40,8 @@ describe("Antigravity locale parity", () => {
       const dialog = locale.provider.openTerminalDialog;
       expect(dialog.description).toContain("{{name}}");
       expect(dialog.description).toContain("{{app}}");
-      expect(locale.provider.form.agy.keyFieldsHint).toContain("config.json");
-      expect(locale.provider.form.agy.configJsonHint).toBeTruthy();
+      expect(locale.provider.form.agy.keyFieldsHint).toBeTruthy();
+      expect(locale.provider.form.agy.configJsonHelp).toContain("config.json");
       expect(dialog.agySwitchBody).toContain("{{account}}");
       expect(locale.authCenter.pending.browserNote).toContain("{{service}}");
       expect(locale.authCenter.agy.addedOn).toContain("{{date}}");
