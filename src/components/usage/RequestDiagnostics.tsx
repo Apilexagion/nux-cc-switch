@@ -210,7 +210,7 @@ export function RequestDiagnostics({ requestId }: { requestId: string }) {
                         : `${attempt.durationMs} ms`}
                     </span>
                   </div>
-                  <p className="m-0 mt-1 break-all font-mono text-caption text-fg-3">
+                  <p className="selectable m-0 mt-1 break-all font-mono text-caption text-fg-3">
                     {attempt.model}
                   </p>
                   {phases.length > 0 && (
@@ -272,7 +272,7 @@ export function RequestDiagnostics({ requestId }: { requestId: string }) {
                     </p>
                   )}
                   {attempt.error && (
-                    <p className="m-0 mt-2 whitespace-pre-wrap break-all text-caption text-danger">
+                    <p className="selectable m-0 mt-2 whitespace-pre-wrap break-all text-caption text-danger">
                       {attempt.error}
                     </p>
                   )}

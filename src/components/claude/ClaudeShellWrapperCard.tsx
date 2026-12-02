@@ -338,14 +338,14 @@ export function ClaudeShellWrapperCard() {
       {status?.warning && (
         <div className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-700 dark:text-amber-400">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="break-all">{status.warning}</span>
+          <span className="selectable break-all">{status.warning}</span>
         </div>
       )}
 
       {status?.staleConfigFile && (
         <div className="flex items-start gap-2 rounded border border-amber-500/40 bg-amber-500/5 p-2 text-xs text-amber-700 dark:text-amber-400">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="break-all">
+          <span className="selectable break-all">
             {t("claudeAppendInstructions.shellWrapperStaleConfig", {
               defaultValue:
                 "旧配置文件 {{path}} 里仍有残留的 wrapper（会导致函数被定义两次）。点「安装 / 更新」即可自动清理。",
@@ -356,7 +356,7 @@ export function ClaudeShellWrapperCard() {
       )}
 
       {status?.configFile && (
-        <div className="break-all text-xs text-muted-foreground">
+        <div className="selectable break-all text-xs text-muted-foreground">
           {t("claudeAppendInstructions.shellWrapperConfigFile", {
             defaultValue: "配置文件",
           })}
