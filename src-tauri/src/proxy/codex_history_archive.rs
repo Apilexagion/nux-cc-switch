@@ -251,6 +251,9 @@ fn disposition(
             }
         },
         "additional_tools" | "tool_search_output" | "tool_search_call" | "compaction" => true,
+        // 搜索执行器/来源状态绑定原上游会话；换身份后只把完整记录保存为可读历史，
+        // 不会把该条目伪装成新身份仍然可续接的原生搜索状态。
+        "web_search_call" => false,
         "reasoning" => reasoning == ReasoningMode::Native,
         "function_call" | "custom_tool_call" => item
             .get("call_id")
@@ -649,6 +652,83 @@ mod tests {
         assert_eq!(result.body["input"][1], body["input"][1]);
         assert_eq!(result.stats.archived_items, 1);
         assert_eq!(Value::Array(restore(&result.body["input"])), body["input"]);
+    }
+
+    #[test]
+    fn web_search_call_actions_are_archived_as_complete_history_records() {
+        let calls = vec![
+            json!({
+                "type":"web_search_call", "id":"ws-search-1",
+                "status":"completed",
+                "action":{"type":"search","queries":["first query","second query"],"query":"deprecated query","sources":[{"type":"url","url":"https://example.test/action-source"}],"custom":{"rank":7}},
+                "sources":[{"type":"url","url":"https://example.test/a","title":"A","metadata":{"position":1}}],
+                "encrypted_content":"opaque-search-ciphertext\u{0000}完整"
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-open-1",
+                "status":"completed",
+                "action":{"type":"open_page","url":"https://example.test/a","line_num":12,"custom":"保留"},
+                "sources":[{"type":"url","url":"https://example.test/a","line_num":12}]
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-find-1",
+                "status":"completed",
+                "action":{"type":"find_in_page","url":"https://example.test/a","pattern":"fixture\\s+match","custom":{"case_sensitive":true}},
+                "sources":[{"type":"url","url":"https://example.test/a","match":"fixture match"}]
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-search-progress",
+                "status":"in_progress",
+                "action":{"type":"search","queries":["in progress"]}
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-searching",
+                "status":"searching",
+                "action":{"type":"search","queries":["searching"]}
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-search-failed",
+                "status":"failed",
+                "action":{"type":"search","query":"failed query"}
+            }),
+            json!({
+                "type":"web_search_call", "id":"ws-search-incomplete",
+                "status":"incomplete",
+                "action":{"type":"search","query":"incomplete query"}
+            }),
+        ];
+        let original = json!({"model":"fixture","input":[
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"请继续核实"}]},
+            {"type":"reasoning","id":"rs-search","encrypted_content":"reasoning-ciphertext-fixture"},
+            calls[0].clone(),
+            {"type":"function_call","call_id":"call-search-followup","name":"verify","arguments":"{\"source\":\"ws-search-1\"}"},
+            calls[1].clone(),
+            {"type":"function_call_output","call_id":"call-search-followup","output":"工具结果完整保留"},
+            calls[2].clone(),
+            calls[3].clone(),
+            calls[4].clone(),
+            calls[5].clone(),
+            calls[6].clone(),
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":"此前的回答"}]},
+            {"type":"message","role":"user","content":[{"type":"input_text","text":"下一轮"}]}
+        ]});
+        let original_input = original["input"].clone();
+        let result = build(&original, ReasoningMode::Native).unwrap().unwrap();
+
+        assert_eq!(original["input"], original_input, "预检和归档不能改写原请求");
+        assert_eq!(result.stats.archived_items, 10);
+        assert_eq!(result.stats.native_reasoning_items, 1);
+        assert_eq!(result.body["input"][0], original_input[0]);
+        assert_eq!(result.body["input"][1], original_input[1]);
+        let restored = restore(&result.body["input"]);
+        assert_eq!(result.body["input"][3], original_input[12]);
+        assert_eq!(Value::Array(restored.clone()), original_input);
+        assert_eq!(
+            serde_json::to_vec(&restored).unwrap(),
+            serde_json::to_vec(&original_input).unwrap(),
+            "序列化恢复也保留 input 条目和 JSON 字段顺序"
+        );
+        assert_eq!(result.body["model"], original["model"]);
     }
 
     #[test]

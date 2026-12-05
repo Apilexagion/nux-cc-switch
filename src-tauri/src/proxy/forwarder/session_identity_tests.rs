@@ -20,6 +20,8 @@ struct Seen {
 struct Upstream {
     base_url: String,
     seen: Arc<Mutex<Vec<Seen>>>,
+    /// 模拟上游状态：轮换后不接受旧身份的原生网页搜索输出条目。
+    original_session: Arc<Mutex<Option<String>>>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -32,22 +34,70 @@ impl Drop for Upstream {
 async fn upstream(script: Vec<Step>) -> Upstream {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let script = Arc::new(Mutex::new(VecDeque::from(script)));
+    let original_session = Arc::new(Mutex::new(None::<String>));
     let capture = seen.clone();
+    let expected_session = original_session.clone();
     let app = axum::Router::new().fallback(move |headers: HeaderMap, body: Bytes| {
         let capture = capture.clone();
         let script = script.clone();
+        let expected_session = expected_session.clone();
         async move {
+            let body: Value = serde_json::from_slice(&body).expect("有效 JSON 请求");
             capture.lock().await.push(Seen {
-                headers,
-                body: serde_json::from_slice(&body).expect("有效 JSON 请求"),
+                headers: headers.clone(),
+                body: body.clone(),
             });
+            // JSON 可以完整恢复，但模拟上游不假设旧身份签发的 search 状态可跨身份重用。
+            let invalid_rotated_search_state = {
+                let original = expected_session.lock().await.clone();
+                original.is_some_and(|original| {
+                    let rotated = headers
+                        .get("session_id")
+                        .and_then(|value| value.to_str().ok())
+                        .is_some_and(|value| value != original);
+                    if !rotated {
+                        return false;
+                    }
+                    let input = body.get("input").and_then(Value::as_array);
+                    let has_native_search = input.is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.get("type").and_then(Value::as_str)
+                                == Some("web_search_call")
+                        })
+                    });
+                    let has_full_archive = input.is_some_and(|items| {
+                        items.iter().any(|item| {
+                            item.get("content")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .any(|part| {
+                                    part.get("text")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|text| {
+                                            text.contains("CC_SWITCH_HISTORY_ARCHIVE_V1\n")
+                                        })
+                                })
+                        })
+                    });
+                    has_native_search || !has_full_archive
+                })
+            };
             // 脚本耗尽后显式失败，让额外请求被计数而不是静默通过。
-            let step = script.lock().await.pop_front().unwrap_or_else(|| Step {
-                status: StatusCode::INTERNAL_SERVER_ERROR,
-                content_type: "application/json",
-                body: json!({"error":{"message":"模拟上游脚本已耗尽"}}).to_string(),
-                turn_state: None,
-            });
+            let step = if invalid_rotated_search_state {
+                error(
+                    400,
+                    "invalid_request_error",
+                    "旧身份的搜索协议状态不能在新身份原样重放",
+                )
+            } else {
+                script.lock().await.pop_front().unwrap_or_else(|| Step {
+                    status: StatusCode::INTERNAL_SERVER_ERROR,
+                    content_type: "application/json",
+                    body: json!({"error":{"message":"模拟上游脚本已耗尽"}}).to_string(),
+                    turn_state: None,
+                })
+            };
             let mut response_headers = HeaderMap::new();
             response_headers.insert(
                 http::header::CONTENT_TYPE,
@@ -69,6 +119,7 @@ async fn upstream(script: Vec<Step>) -> Upstream {
     Upstream {
         base_url,
         seen,
+        original_session,
         task,
     }
 }
@@ -99,6 +150,56 @@ fn ok() -> Step {
             .to_string(),
         turn_state: None,
     }
+}
+
+fn ok_with_answer(text: &str) -> Step {
+    Step {
+        status: StatusCode::OK,
+        content_type: "application/json",
+        body: json!({
+            "id":"response-fixture","object":"response","status":"completed",
+            "output":[{"type":"message","role":"assistant",
+                "content":[{"type":"output_text","text":text}]}]
+        })
+        .to_string(),
+        turn_state: None,
+    }
+}
+
+/// Responses web_search_call 的真实 action 变体及其来源、参数和额外不透明字段。
+fn web_search_history() -> Vec<Value> {
+    vec![
+        json!({
+            "id":"ws-search-fixture","type":"web_search_call",
+            "status":"completed",
+            "action":{
+                "type":"search","query":"fixture search query",
+                "sources":[{"type":"url","url":"https://example.test/search","title":"搜索来源"}],
+                "query_parameters":{"domain":"example.test","recency":"week"}
+            },
+            "encrypted_content":"opaque-search-ciphertext-fixture",
+            "fixture_extension":{"source_index":7,"bytes":[0,1,255]}
+        }),
+        json!({
+            "id":"ws-open-fixture","type":"web_search_call",
+            "status":"completed",
+            "action":{
+                "type":"open_page","url":"https://example.test/docs",
+                "line_num":23,"sources":[{"type":"url","url":"https://example.test/docs","title":"文档来源"}]
+            },
+            "encrypted_content":"opaque-open-page-ciphertext-fixture"
+        }),
+        json!({
+            "id":"ws-find-fixture","type":"web_search_call",
+            "status":"completed",
+            "action":{
+                "type":"find_in_page","url":"https://example.test/docs",
+                "pattern":"exact phrase",
+                "sources":[{"type":"url","url":"https://example.test/docs#results","title":"页面查找来源"}]
+            },
+            "encrypted_content":{"ciphertext":"opaque-find-ciphertext-fixture","version":2}
+        }),
+    ]
 }
 
 fn provider(upstream: &Upstream, enabled: Option<bool>) -> Provider {
@@ -1160,7 +1261,7 @@ fn restore_archived_input(body: &Value) -> Value {
 
 #[tokio::test]
 async fn session_identity_archive_retries_once_and_reuses_complete_history_on_later_turns() {
-    let upstream = upstream(vec![turn_limit(), ok(), ok()]).await;
+    let upstream = upstream(vec![turn_limit(), ok_with_answer("模拟上游的网页搜索回答"), ok()]).await;
     let mut provider = provider(&upstream, Some(true));
     provider
         .meta
@@ -1168,7 +1269,16 @@ async fn session_identity_archive_retries_once_and_reuses_complete_history_on_la
         .unwrap()
         .codex_session_history_archive = Some(true);
     let session = uuid::Uuid::new_v4().to_string();
-    let request = body(&session);
+    *upstream.original_session.lock().await = Some(session.clone());
+    let mut request = body(&session);
+    // 真实 web_search_call 穿插在 user/reasoning/普通工具调用与结果之间。
+    let searches = web_search_history();
+    request["input"]
+        .as_array_mut()
+        .unwrap()
+        .splice(1..1, searches.clone());
+    let mut normal_request = request.clone();
+    crate::proxy::providers::strip_codex_openai_only_request_fields(&mut normal_request);
     let first_response = consume(
         send(
             &forwarder(&provider, &session),
@@ -1180,11 +1290,22 @@ async fn session_identity_archive_retries_once_and_reuses_complete_history_on_la
     )
     .await;
     let first_response: Value = serde_json::from_slice(&first_response).unwrap();
+    assert_eq!(first_response["output"].as_array().unwrap().len(), 2);
     assert_eq!(
-        first_response["output"][0]["content"][0]["text"],
+        first_response["output"][1]["content"][0]["text"],
         "身份已切换（第105轮回复），聊天记录已保留。"
     );
-    assert_eq!(first_response["output"][0]["phase"], "commentary");
+    assert_eq!(first_response["output"][1]["phase"], "commentary");
+    assert!(first_response["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["content"]
+            .as_array()
+            .is_some_and(|content| content.iter().any(|part| {
+                part["text"].as_str() == Some("模拟上游的网页搜索回答")
+            }))),
+        "轮换归档后模拟上游必须正常返回回答");
     let mut next_request = request.clone();
     next_request["metadata"]["turn_id"] = json!("turn-next");
     next_request["client_metadata"]["turn_id"] = json!("turn-next");
@@ -1210,14 +1331,30 @@ async fn session_identity_archive_retries_once_and_reuses_complete_history_on_la
         "首次到限仅增加一次请求，后续直接沿用归档形态"
     );
     assert_eq!(
-        seen[0].body["input"][1], request["input"][1],
-        "正常首发不预先归档"
+        seen[0].body["input"][1], normal_request["input"][1],
+        "正常首发仅执行原有兼容清理，不预先归档"
+    );
+    assert_eq!(
+        seen[0].body["input"], normal_request["input"],
+        "首次到限前的网页搜索历史保持正常兼容请求形态"
     );
     assert_eq!(restore_archived_input(&seen[1].body), request["input"]);
     assert_eq!(restore_archived_input(&seen[2].body), next_request["input"]);
     assert_ne!(seen[1].headers["session_id"], session);
     assert_eq!(seen[1].headers["session_id"], seen[2].headers["session_id"]);
     for attempt in [&seen[1], &seen[2]] {
+        assert!(attempt.body["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item.get("type").and_then(Value::as_str)
+                != Some("web_search_call")),
+            "轮换身份不能将旧搜索协议状态原样重放");
+        let restored = restore_archived_input(&attempt.body);
+        for search in &searches {
+            assert!(restored.as_array().unwrap().contains(search),
+                "web_search_call {}/action/sources/opaque fields 完整往返", search["id"]);
+        }
         assert_eq!(attempt.body["tools"], request["tools"]);
         assert_eq!(
             attempt.body["previous_response_id"],
@@ -1229,7 +1366,7 @@ async fn session_identity_archive_retries_once_and_reuses_complete_history_on_la
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item == &request["input"][4]),
+                .any(|item| item.get("id").and_then(Value::as_str) == Some("rs-fixture")),
             "原生推理密文保留"
         );
         assert!(
@@ -1237,10 +1374,88 @@ async fn session_identity_archive_retries_once_and_reuses_complete_history_on_la
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|item| item == &request["input"][5]),
+                .any(|item| item.get("id").and_then(Value::as_str) == Some("cmp-fixture")),
             "原生压缩密文保留"
         );
     }
+}
+
+#[tokio::test]
+async fn session_identity_rotated_followup_archives_new_search_history_before_upstream_request() {
+    let upstream = upstream(vec![turn_limit(), ok(), ok_with_answer("后续搜索也能回答")]).await;
+    let mut provider = provider(&upstream, Some(true));
+    provider
+        .meta
+        .as_mut()
+        .unwrap()
+        .codex_session_history_archive = Some(true);
+    let session = uuid::Uuid::new_v4().to_string();
+    *upstream.original_session.lock().await = Some(session.clone());
+
+    // 首次到限建立跨请求映射；本轮无需带入网页搜索历史。
+    let mut initial = body(&session);
+    initial["input"] = json!([
+        {"type":"message","role":"assistant",
+            "content":[{"type":"output_text","text":"上一身份的初始化回答"}]},
+        {"type":"message","role":"user",
+            "content":[{"type":"input_text","text":"初始化会话"}]}
+    ]);
+    consume(send(
+        &forwarder(&provider, &session),
+        &provider,
+        headers(&session, "turn-initial"),
+        initial.clone(),
+    ).await).await;
+
+    // 已轮换会话的新请求仍会带回历史中的 hosted-search 记录。
+    // 归档必须发生在首次出站之前，而不是等该轮也发生 400 到限。
+    let searches = web_search_history();
+    let mut followup = body(&session);
+    followup["input"] = json!([
+        {"type":"message","role":"user",
+            "content":[{"type":"input_text","text":"请继续上次搜索"}]},
+        searches[0].clone(),
+        {"type":"reasoning","id":"followup-reasoning",
+            "encrypted_content":"followup-opaque-reasoning","summary":[]},
+        searches[1].clone(),
+        {"type":"function_call","name":"lookup","call_id":"followup-call",
+            "arguments":"{\"query\":\"from search\"}"},
+        {"type":"function_call_output","call_id":"followup-call",
+            "output":"followup-tool-result"},
+        searches[2].clone()
+    ]);
+    followup["metadata"]["turn_id"] = json!("turn-followup-search");
+    followup["client_metadata"]["turn_id"] = json!("turn-followup-search");
+    let response = consume(send(
+        &forwarder(&provider, &session),
+        &provider,
+        headers(&session, "turn-followup-search"),
+        followup.clone(),
+    ).await).await;
+    let response: Value = serde_json::from_slice(&response).unwrap();
+    assert!(response["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["content"]
+            .as_array()
+            .is_some_and(|content| content.iter().any(|part| {
+                part["text"].as_str() == Some("后续搜索也能回答")
+            }))),
+        "身份已轮换的会话后续网页搜索请求须正常取得回答");
+
+    let seen = upstream.seen.lock().await;
+    assert_eq!(seen.len(), 3, "首次到限仅重试一次，后续请求直达上游");
+    assert_eq!(restore_archived_input(&seen[1].body), initial["input"]);
+    assert_eq!(restore_archived_input(&seen[2].body), followup["input"]);
+    assert_ne!(seen[1].headers["session_id"], session);
+    assert_eq!(seen[1].headers["session_id"], seen[2].headers["session_id"]);
+    assert!(seen[2].body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|item| item.get("type").and_then(Value::as_str) != Some("web_search_call")));
+    assert_eq!(seen[2].body["tools"], followup["tools"], "工具定义保留");
 }
 
 #[tokio::test]
