@@ -34,6 +34,7 @@ export interface ProxyTakeoverStatus {
   codex: boolean;
   gemini: boolean;
   grokbuild: boolean;
+  agy?: boolean;
 }
 
 /** Applied under the backend switch lock, not inferred from a possibly stale UI mode. */
@@ -71,6 +72,8 @@ export interface ProxyStackMember {
   route: boolean;
   /** 这家不做默认、只做成员时发布几个模型（换默认的预览用；默认那家的 `modelIds` 可能为空）。 */
   memberModels: number;
+  /** Antigravity：这家作为成员发布不了模型的原因（默认那家没有）。 */
+  unpublished?: "cannotRoute" | "wireProtocol" | "noModels";
 }
 
 /**
@@ -331,9 +334,13 @@ export interface IntentTarget {
   providerId: string;
   model: string;
   effort?: string | null;
+  groupId?: string | null;
+  protocol?: "chat" | "openaiDecisions" | "systemOne" | "googleDecisions";
 }
 export interface SmartIntentConfig {
   enabled: boolean;
+  /** The editor copies the daily answer into the ordinary-chat classifier. */
+  followDaily?: boolean;
   classifiers: IntentTarget[];
   categories: {
     description: string;
@@ -343,6 +350,11 @@ export interface SmartIntentConfig {
   prompt: string;
   timeoutMs: number;
   keepWarm?: boolean;
+  groups?: Record<string, SmartIntentConfig>;
+  members?: IntentTarget[];
+  orderedOnly?: boolean;
+  decisionPool?: boolean;
+  minConfidence?: number;
 }
 
 // ==================== 局域网网关（Fork 扩展，默认关闭） ====================

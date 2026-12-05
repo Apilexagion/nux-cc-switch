@@ -151,6 +151,7 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
     gemini: useProvidersQuery("gemini").data,
     grokbuild: useProvidersQuery("grokbuild").data,
     "claude-desktop": useProvidersQuery("claude-desktop").data,
+    agy: useProvidersQuery("agy").data,
   };
 
   const usingApps = ROUTE_MODE_APP_IDS.flatMap((app, index) => {
@@ -563,17 +564,19 @@ export function RoutingSection({ onOpenApp }: RoutingSectionProps) {
           ),
         }}
       >
-        <div className="space-y-4 rounded-panel border border-border bg-surface p-5">
-          <SegmentedControl
-            size="sm"
-            aria-label={t("proxy.intentRouting.title", "意图路由")}
-            value={intentApp}
-            onValueChange={setIntentApp}
-            items={PROXY_APP_IDS.map((app) => ({
-              value: app,
-              label: APP_DISPLAY_NAME[app],
-            }))}
-          />
+        <div className="min-w-0 space-y-4 rounded-panel border border-border bg-surface p-5">
+          <div className="min-w-0 overflow-x-auto">
+            <SegmentedControl
+              size="sm"
+              aria-label={t("proxy.intentRouting.title", "意图路由")}
+              value={intentApp}
+              onValueChange={setIntentApp}
+              items={PROXY_APP_IDS.map((app) => ({
+                value: app,
+                label: APP_DISPLAY_NAME[app],
+              }))}
+            />
+          </div>
           <IntentRoutingPanel key={intentApp} appType={intentApp} />
         </div>
       </SettingsBlock>

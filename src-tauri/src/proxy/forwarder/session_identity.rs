@@ -474,7 +474,7 @@ enum IdentityStreamStart {
 fn identity_stream_start(block: &str) -> IdentityStreamStart {
     let mut event = None;
     let mut data = Vec::new();
-    for line in block.lines() {
+    for line in crate::proxy::sse::split_sse_lines(block) {
         if let Some(value) = crate::proxy::sse::strip_sse_field(line, "event") {
             event = Some(value.trim());
         } else if let Some(value) = crate::proxy::sse::strip_sse_field(line, "data") {

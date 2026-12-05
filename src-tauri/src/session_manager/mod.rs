@@ -506,10 +506,12 @@ mod tests {
         let _restore = RestoreHome(std::env::var_os("CC_SWITCH_TEST_HOME"));
         std::env::set_var("CC_SWITCH_TEST_HOME", home.path());
 
-        for (root, id) in agy::session_roots()
-            .into_iter()
-            .zip(["cli-main", "ide-main"])
-        {
+        for (root, id) in agy::session_roots().into_iter().zip([
+            "cli-main",
+            "desktop-main",
+            "ide-main",
+            "acp-main",
+        ]) {
             let source = root
                 .join(id)
                 .join(".system_generated/logs/transcript_full.jsonl");
@@ -522,10 +524,15 @@ mod tests {
 
             // Commands come only from the scanned native ID, never from a
             // transcript field or an arbitrary renderer-supplied command.
-            assert_eq!(
-                resume_session_target("agy", id, source.to_str().unwrap()).unwrap(),
-                (format!("agy --conversation={id}"), None)
-            );
+            let target = resume_session_target("agy", id, source.to_str().unwrap());
+            if id == "cli-main" {
+                assert_eq!(target.unwrap(), (format!("agy --conversation={id}"), None));
+            } else {
+                assert!(
+                    target.is_err(),
+                    "a native {id} session must resume in its own client"
+                );
+            }
             assert!(
                 resume_session_target("agy", "different-id", source.to_str().unwrap()).is_err()
             );
@@ -557,12 +564,20 @@ mod tests {
         let fixture = agy::test_support::IndexOnlyFixture::new();
         let project = fixture.home().join("project space");
         let expected_cwd = Some(project.to_string_lossy().into_owned());
-        for (index, id) in ["cli-main", "ide-main"].into_iter().enumerate() {
+        for (index, id) in ["cli-main", "desktop-main", "ide-main"]
+            .into_iter()
+            .enumerate()
+        {
             fixture.insert(index, id, &project);
-            assert_eq!(
-                resume_index_only_session_target("agy", id).unwrap(),
-                (format!("agy --conversation={id}"), expected_cwd.clone())
-            );
+            let target = resume_index_only_session_target("agy", id);
+            if index == 0 {
+                assert_eq!(
+                    target.unwrap(),
+                    (format!("agy --conversation={id}"), expected_cwd.clone())
+                );
+            } else {
+                assert!(target.is_err());
+            }
             let listed = agy::scan_sessions()
                 .into_iter()
                 .find(|session| session.session_id == id)

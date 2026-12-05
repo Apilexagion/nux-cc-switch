@@ -18,7 +18,7 @@ import type { McpServer, ProviderResourceOverrides } from "@/types";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (_key: string, options?: { defaultValue?: string; count?: number }) => {
-      const template = options?.defaultValue ?? "";
+      const template = options?.defaultValue ?? _key;
       return options?.count === undefined
         ? template
         : template.replace("{{count}}", String(options.count));
@@ -63,10 +63,8 @@ function server(id: string, enabledApps: AppId[] = []): McpServer {
   };
 }
 
-function checkbox(id: string) {
-  const row = screen.getAllByText(id)[0].closest("label");
-  if (!row) throw new Error(`Missing MCP row: ${id}`);
-  return within(row).getByRole("checkbox");
+function policy(id: string) {
+  return screen.getByRole("combobox", { name: id });
 }
 
 describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => {
@@ -83,19 +81,27 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
 
   it("按当前应用分组，也列出所有应用都关闭的 MCP", async () => {
     renderPanel({ mcp: { enabled: true } });
-    await waitFor(() => expect(checkbox("globally-off")).toBeInTheDocument());
-    expect(checkbox("all-off")).toBeInTheDocument();
-    expect(checkbox("globally-on")).toBeInTheDocument();
-    expect(screen.getByText("全局已启用 1 项")).toBeInTheDocument();
-    expect(screen.getByText("全局已关闭 2 项")).toBeInTheDocument();
+    await waitFor(() => expect(policy("globally-off")).toBeInTheDocument());
+    expect(policy("all-off")).toBeInTheDocument();
+    expect(policy("globally-on")).toBeInTheDocument();
+    expect(
+      within(policy("globally-on").closest("li")!).getByText(
+        "providerOverrides.effectiveOn",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(policy("globally-off").closest("li")!).getByText(
+        "providerOverrides.effectiveOff",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("勾选只修改供应商名单，不修改 MCP 全局开关", async () => {
     const onChange = vi.fn();
     const toggle = vi.spyOn(mcpApi, "toggleApp");
     renderPanel({ mcp: { enabled: true } }, onChange);
-    await waitFor(() => expect(checkbox("globally-off")).toBeInTheDocument());
-    fireEvent.click(checkbox("globally-off"));
+    await waitFor(() => expect(policy("globally-off")).toBeInTheDocument());
+    fireEvent.change(policy("globally-off"), { target: { value: "on" } });
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].mcp).toEqual({
       enabled: true,
@@ -117,8 +123,8 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
       },
       onChange,
     );
-    await waitFor(() => expect(checkbox("globally-off")).toBeChecked());
-    fireEvent.click(checkbox("globally-off"));
+    await waitFor(() => expect(policy("globally-off")).toHaveValue("on"));
+    fireEvent.change(policy("globally-off"), { target: { value: "inherit" } });
     expect(onChange.mock.calls[0][0].mcp).toMatchObject({
       enabledServerIds: ["all-off"],
       disabledServerIds: ["globally-on"],
@@ -131,8 +137,8 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
       { mcp: { enabled: true, disabledServerIds: ["globally-off", "other"] } },
       onChange,
     );
-    await waitFor(() => expect(checkbox("globally-off")).toBeInTheDocument());
-    fireEvent.click(checkbox("globally-off"));
+    await waitFor(() => expect(policy("globally-off")).toBeInTheDocument());
+    fireEvent.change(policy("globally-off"), { target: { value: "on" } });
     expect(onChange.mock.calls[0][0].mcp).toMatchObject({
       enabledServerIds: ["globally-off"],
       disabledServerIds: ["other"],
@@ -145,8 +151,8 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
       { mcp: { enabled: true, enabledServerIds: ["globally-on"] } },
       onChange,
     );
-    await waitFor(() => expect(checkbox("globally-on")).toBeInTheDocument());
-    fireEvent.click(checkbox("globally-on"));
+    await waitFor(() => expect(policy("globally-on")).toBeInTheDocument());
+    fireEvent.change(policy("globally-on"), { target: { value: "off" } });
     expect(onChange.mock.calls[0][0].mcp).toMatchObject({
       enabledServerIds: [],
       disabledServerIds: ["globally-on"],
@@ -158,7 +164,9 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
       mcp: { enabled: false, enabledServerIds: ["globally-off"] },
     });
     await waitFor(() => expect(mcpApi.getAllServers).toHaveBeenCalled());
-    expect(screen.queryByText("全局已关闭 2 项")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "globally-on" }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText("globally-off")).not.toBeInTheDocument();
   });
 
@@ -166,8 +174,12 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
     "%s 支持供应商单独启用",
     async (appId) => {
       renderPanel({ mcp: { enabled: true } }, vi.fn(), appId);
-      await waitFor(() => expect(checkbox("all-off")).toBeInTheDocument());
-      expect(screen.getByText("勾选表示只为此供应商启用")).toBeInTheDocument();
+      await waitFor(() => expect(policy("all-off")).toBeInTheDocument());
+      expect(
+        within(policy("all-off")).getByRole("option", {
+          name: "providerOverrides.turnOn",
+        }),
+      ).toBeInTheDocument();
     },
   );
 
@@ -188,7 +200,7 @@ describe("ProviderResourceOverridesConfig 供应商级 MCP 启用名单", () => 
     renderPanel({ mcp: { enabled: true } }, vi.fn(), appId);
     await waitFor(() => expect(mcpApi.getAllServers).toHaveBeenCalled());
     expect(
-      screen.queryByText("勾选表示只为此供应商启用"),
+      screen.queryByRole("combobox", { name: "globally-off" }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("all-off")).not.toBeInTheDocument();
   });

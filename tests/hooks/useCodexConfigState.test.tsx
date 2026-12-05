@@ -3,8 +3,57 @@ import { describe, expect, it } from "vitest";
 import { parse as parseToml } from "smol-toml";
 import { useCodexConfigState } from "@/components/providers/forms/hooks/useCodexConfigState";
 import { serializeModelAliases } from "@/utils/modelAliases";
+import type { CodexCatalogModel } from "@/types";
 
 describe("useCodexConfigState", () => {
+  it("migrates legacy Fast per model and hydrates tier-only changes without losing the independent reviewer", () => {
+    const settings = {
+      auth: {},
+      config: 'model = "gpt-6"\n',
+      autoReviewModel: "reviewer-outside-catalog",
+      modelCatalog: {
+        officialSpeedTiers: true,
+        models: [
+          { model: "gpt-6", lite: true },
+          { model: "gpt-6-sol", fast: false },
+          { model: "custom-model" },
+        ] as CodexCatalogModel[],
+      },
+    };
+    const { result, rerender } = renderHook(
+      ({ settingsConfig }) =>
+        useCodexConfigState({ initialData: { settingsConfig } }),
+      { initialProps: { settingsConfig: settings } },
+    );
+    expect(result.current.codexCatalogModels).toEqual([
+      expect.objectContaining({ model: "gpt-6", fast: true, lite: true }),
+      expect.objectContaining({ model: "gpt-6-sol", fast: false }),
+      expect.not.objectContaining({ fast: true }),
+    ]);
+    rerender({
+      settingsConfig: {
+        ...settings,
+        modelCatalog: {
+          officialSpeedTiers: false,
+          models: [
+            { model: "gpt-6", fast: false, lite: false },
+            { model: "gpt-6-sol", fast: true },
+            { model: "custom-model" },
+          ],
+        },
+      },
+    });
+    expect(result.current.codexCatalogModels[0]).toMatchObject({
+      fast: false,
+      lite: false,
+    });
+    expect(result.current.codexCatalogModels[1]).toMatchObject({ fast: true });
+    expect(result.current.codexAutoReviewModel).toBe(
+      "reviewer-outside-catalog",
+    );
+    expect(result.current.shouldSaveCodexAutoReviewModel).toBe(true);
+  });
+
   it.each(["review-without-list", ""])(
     "hydrates independent reviewer %s ahead of the legacy catalog selection",
     (reviewer) => {
@@ -26,8 +75,9 @@ describe("useCodexConfigState", () => {
       );
       expect(result.current.codexAutoReviewModel).toBe(reviewer);
       expect(result.current.codexCatalogModels).toEqual([]);
-      expect(result.current.codexOfficialSpeedTiers).toBe(true);
-      act(() => result.current.setCodexOfficialSpeedTiers(false));
+      act(() =>
+        result.current.setCodexCatalogModels([{ model: "gpt-6", fast: false }]),
+      );
       expect(result.current.codexAutoReviewModel).toBe(reviewer);
     },
   );
@@ -110,7 +160,7 @@ describe("useCodexConfigState", () => {
     );
     expect(result.current.codexAutoReviewModel).toBe("preset-reviewer");
     expect(result.current.shouldSaveCodexAutoReviewModel).toBe(false);
-    expect(result.current.codexOfficialSpeedTiers).toBe(false);
+    expect(result.current.codexCatalogModels).toEqual([]);
     expect(serializeModelAliases(result.current.codexModelAliases)).toEqual(
       presetAliases,
     );

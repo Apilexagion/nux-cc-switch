@@ -11,6 +11,7 @@
 //! - `transform`: 格式转换
 
 mod adapter;
+pub mod agy;
 mod auth;
 mod claude;
 mod claude_reasoning;
@@ -91,6 +92,7 @@ pub use claude::{
     ClaudeAdapter,
 };
 pub(crate) use codex::codex_card_review_request_model;
+pub(crate) use codex::has_explicit_codex_third_party_upstream;
 pub use codex::CodexAdapter;
 pub use codex::{
     apply_codex_chat_upstream_model, apply_codex_upstream_model, codex_provider_upstream_model,
@@ -133,13 +135,13 @@ pub fn get_adapter(app_type: &AppType) -> Option<Box<dyn ProviderAdapter>> {
         AppType::Claude | AppType::ClaudeDesktop => Box::new(ClaudeAdapter::new()),
         AppType::Codex => Box::new(CodexAdapter::new()),
         AppType::Gemini => Box::new(GeminiAdapter::new()),
+        AppType::Agy => Box::new(agy::AgyAdapter::new()),
         AppType::GrokBuild => Box::new(CodexAdapter::new()),
         AppType::OpenCode | AppType::OpenClaw | AppType::Hermes => Box::new(CodexAdapter::new()),
         AppType::Pi
         | AppType::Mcode
         | AppType::Kimi
         | AppType::Dsh
-        | AppType::Agy
         | AppType::Omp
         | AppType::Copilot
         | AppType::WorkBuddy

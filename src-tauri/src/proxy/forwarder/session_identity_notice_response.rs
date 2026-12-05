@@ -1,7 +1,7 @@
 //! 身份重试完成后追加一条可见说明；不模拟客户端工具执行或聊天来源标签。
 
 use super::*;
-use crate::proxy::sse::{bounded_sse_chunks, strip_sse_field, SseBuffer};
+use crate::proxy::sse::{bounded_sse_chunks, split_sse_lines, strip_sse_field, SseBuffer};
 use serde_json::json;
 
 fn notice_item(text: &str) -> Value {
@@ -38,7 +38,7 @@ fn sse_bytes(value: &Value) -> Bytes {
 fn replace_sse_data(block: &str, value: &Value) -> Bytes {
     let mut lines = Vec::new();
     let mut replaced = false;
-    for line in block.lines() {
+    for line in split_sse_lines(block) {
         if strip_sse_field(line, "data").is_some() {
             if !replaced {
                 lines.push(format!("data: {value}"));
@@ -61,8 +61,8 @@ struct NoticeStream {
 impl NoticeStream {
     fn block(&mut self, block: &str, text: &str) -> Vec<Bytes> {
         let raw = || vec![Bytes::from(format!("{block}\n\n"))];
-        let data = block
-            .lines()
+        let data = split_sse_lines(block)
+            .into_iter()
             .filter_map(|line| strip_sse_field(line, "data"))
             .collect::<Vec<_>>()
             .join("\n");
@@ -187,8 +187,8 @@ mod tests {
             .iter()
             .filter_map(|bytes| {
                 let block = std::str::from_utf8(bytes).unwrap();
-                let data = block
-                    .lines()
+                let data = split_sse_lines(block)
+                    .into_iter()
                     .filter_map(|line| strip_sse_field(line, "data"))
                     .collect::<Vec<_>>()
                     .join("\n");

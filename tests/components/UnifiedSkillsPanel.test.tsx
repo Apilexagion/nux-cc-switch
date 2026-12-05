@@ -22,8 +22,11 @@ import type {
   SkillUpdateInfo,
 } from "@/lib/api/skills";
 import { waitForOverlayTransition } from "../utils/overlayTransition";
+import { renderWithQueryClient } from "../utils/testQueryClient";
 
 const m = vi.hoisted(() => ({
+  discoverableMounted: vi.fn(),
+  reposMounted: vi.fn(),
   scanUnmanaged: vi.fn(),
   toggle: vi.fn(),
   bulkToggle: vi.fn(),
@@ -144,10 +147,18 @@ vi.mock("@/hooks/useSkills", () => ({
   }),
   useResyncSkillsToApps: () => ({ mutateAsync: m.resync, isPending: false }),
   useIsResyncingSkills: () => false,
-  useDiscoverableSkills: () => ({ data: m.discoverable, refetch: vi.fn() }),
+  useDiscoverableSkills: () => {
+    m.discoverableMounted();
+    return { data: m.discoverable, refetch: vi.fn() };
+  },
+  useIsFetchingDiscoverableSkills: () => false,
   useRefreshDiscoverableSkills: () => vi.fn(),
+  useRefreshSkillRepos: () => vi.fn(),
   useDiscoverableSkillsFailures: () => ({ data: [] }),
-  useSkillRepos: () => ({ data: m.repos, refetch: vi.fn() }),
+  useSkillRepos: () => {
+    m.reposMounted();
+    return { data: m.repos, refetch: vi.fn() };
+  },
   useSkillRepoTokens: () => ({ data: { hosts: [], secureStorage: true } }),
   useSkillRepoTokenActions: () => ({
     setToken: vi.fn(),
@@ -205,6 +216,8 @@ async function openMenu(trigger: string, item: string) {
 
 describe("UnifiedSkillsPanel", () => {
   beforeEach(() => {
+    m.discoverableMounted.mockReset();
+    m.reposMounted.mockReset();
     m.installed = [];
     m.discoverable = [];
     m.repos = [];
@@ -250,6 +263,13 @@ describe("UnifiedSkillsPanel", () => {
     }
   });
 
+  it("does not mount discoverable or repo queries while staying on Installed", () => {
+    m.installed = [makeSkill()];
+    renderPanel();
+    expect(m.discoverableMounted).not.toHaveBeenCalled();
+    expect(m.reposMounted).not.toHaveBeenCalled();
+  });
+
   it("always shows the Pi column and toggles it like the other apps", async () => {
     m.installed = [makeSkill({ apps: { claude: true, pi: true } })];
     renderPanel();
@@ -284,6 +304,151 @@ describe("UnifiedSkillsPanel", () => {
   it("distinguishes an empty list from a search miss", async () => {
     renderPanel();
     expect(screen.getByText("skillsPage.emptyTitle")).toBeInTheDocument();
+  });
+
+  describe("on-demand skills", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("loads on open, keeps client drafts separate and saves selections hidden by search", async () => {
+      const choices = [
+        { id: "a", name: "PDF", description: "Read documents", direct: true },
+        { id: "b", name: "Sheets", description: "Edit tables", direct: false },
+      ];
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockImplementation(async (app, ids) => ({
+          ids: ids ?? (app === "codex" ? ["a"] : []),
+          choices,
+        }));
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      expect(index).not.toHaveBeenCalled();
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      expect(
+        await editor.findByRole("checkbox", { name: "PDF" }),
+      ).toBeChecked();
+      await userEvent.click(editor.getByRole("checkbox", { name: "Sheets" }));
+      await userEvent.selectOptions(
+        editor.getByRole("combobox", { name: "magpiePorts.client" }),
+        "claude",
+      );
+      await waitFor(() =>
+        expect(
+          editor.getByRole("checkbox", { name: "Sheets" }),
+        ).not.toBeChecked(),
+      );
+      await userEvent.selectOptions(
+        editor.getByRole("combobox", { name: "magpiePorts.client" }),
+        "codex",
+      );
+      await waitFor(() =>
+        expect(editor.getByRole("checkbox", { name: "Sheets" })).toBeChecked(),
+      );
+      await userEvent.type(editor.getByRole("textbox"), "tables");
+      expect(
+        editor.queryByRole("checkbox", { name: "PDF" }),
+      ).not.toBeInTheDocument();
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveIndex" }),
+      );
+      await waitFor(() =>
+        expect(index.mock.calls.filter(([, ids]) => ids !== undefined)).toEqual(
+          [["codex", ["a", "b"]]],
+        ),
+      );
+    });
+
+    it("copies a client selection to explicitly chosen clients and retries a failed destination", async () => {
+      const choices = [{ id: "one", name: "One", direct: false }];
+      let failed = false;
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockImplementation(async (app, ids) => {
+          if (app === "gemini" && ids && !failed) {
+            failed = true;
+            throw new Error("read-only destination");
+          }
+          return { ids: ids ?? ["one"], choices };
+        });
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      await userEvent.click(await editor.findByText("magpiePorts.copyIndex"));
+      await userEvent.click(
+        editor.getByRole("checkbox", { name: "Claude Code" }),
+      );
+      await userEvent.click(
+        editor.getByRole("checkbox", { name: "Gemini CLI" }),
+      );
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveAndCopy" }),
+      );
+      expect(await editor.findByRole("alert")).toHaveTextContent(
+        "read-only destination",
+      );
+      expect(
+        editor.getByRole("checkbox", { name: "Claude Code" }),
+      ).not.toBeChecked();
+      expect(
+        editor.getByRole("checkbox", { name: "Gemini CLI" }),
+      ).toBeChecked();
+      await userEvent.click(
+        editor.getByRole("button", { name: "magpiePorts.saveAndCopy" }),
+      );
+      await waitFor(() =>
+        expect(editor.queryByRole("alert")).not.toBeInTheDocument(),
+      );
+      expect(
+        index.mock.calls.filter(([app, ids]) => app === "claude" && ids),
+      ).toEqual([["claude", ["one"]]]);
+    });
+
+    it("shows the index only on the client that has taken over the skill", () => {
+      m.installed = [
+        makeSkill({
+          indexedApps: ["claude"],
+          apps: { claude: true, codex: true },
+        }),
+      ];
+      renderPanel();
+      expect(
+        screen.getByRole("img", { name: "magpiePorts.indexCell" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getAllByRole("button", { name: /appMatrix.cell/ }),
+      ).toHaveLength(2);
+    });
+
+    it("retries a failed read without writing and can remove an index after its last skill was uninstalled", async () => {
+      const index = vi
+        .spyOn(skillsApi, "index")
+        .mockRejectedValueOnce(new Error("catalog unavailable"))
+        .mockResolvedValueOnce({ ids: ["uninstalled"], choices: [] })
+        .mockResolvedValue({ ids: [], choices: [] });
+      renderWithQueryClient(<UnifiedSkillsPanel />);
+      await userEvent.click(
+        screen.getByRole("button", { name: "magpiePorts.globalIndex" }),
+      );
+      const editor = within(await screen.findByRole("dialog"));
+      expect(await editor.findByRole("alert")).toHaveTextContent(
+        "catalog unavailable",
+      );
+      await userEvent.click(
+        editor.getByRole("button", { name: "common.retry" }),
+      );
+      const remove = await editor.findByRole("button", {
+        name: "magpiePorts.removeIndex",
+      });
+      expect(index.mock.calls).toEqual([["codex"], ["codex"]]);
+      await userEvent.click(remove);
+      await waitFor(() => expect(index).toHaveBeenCalledWith("codex", []));
+    });
   });
 
   it("shows a search miss with a way into Discover", async () => {
@@ -632,29 +797,36 @@ describe("UnifiedSkillsPanel", () => {
     // 可更新的数量只说一次（工具栏按钮）；行上的「可更新」就是这一行的更新按钮
     expect(screen.getAllByText("skills.updateAvailable")).toHaveLength(1);
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
-    // 已知有更新时「检查更新」直接变成「全部更新」，不用先筛选
+    // 已知有更新时工具栏出现「全部更新」，页头仍保留统一的「检查更新」
     expect(
       screen.getAllByRole("button", { name: "skillsPage.updateAllCount" }),
     ).toHaveLength(1);
     expect(
-      screen.queryByRole("button", { name: "skills.checkUpdates" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "skills.checkUpdates" }),
+    ).toBeInTheDocument();
 
-    await openMenu("skillsPage.filter.all", "skillsPage.filter.updates");
+    await openMenu("skillsPage.filter.button", "skillsPage.filter.updates");
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
-    // 筛选按钮在工具栏，选中行时也一直看得见
+    // 搜索框、筛选按钮与激活标签在多选时都保持可见，支持连续搜索勾选
     await userEvent.click(
       screen.getByRole("checkbox", { name: "skillsPage.selectAria" }),
     );
     expect(screen.getByText("skillsPage.bulk.selected")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "skillsPage.filter.updates" }),
+      screen.getByRole("button", { name: "skillsPage.filter.button" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("skillsPage.filter.updates")).toBeInTheDocument();
+    expect(
+      screen.getByRole("textbox", { name: "skills.installedSearchAriaLabel" }),
     ).toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "common.cancel" }),
     );
+    expect(screen.getByText("skillsPage.filter.updates")).toBeInTheDocument();
 
-    await openMenu("skillsPage.filter.updates", "skillsPage.filter.all");
+    await userEvent.click(
+      screen.getByRole("button", { name: "skillsPage.clearFilters" }),
+    );
     expect(screen.getAllByRole("listitem")).toHaveLength(2);
 
     await userEvent.click(
@@ -1043,7 +1215,8 @@ describe("UnifiedSkillsPanel", () => {
 
   it("imports with apps chosen from where each Skill was found", async () => {
     m.installed = [makeSkill()];
-    m.visibleApps = ["claude", "codex", "grokbuild", "pi", "omp"];
+    m.visibleApps = ["claude", "codex", "grokbuild", "zcode", "pi", "omp"];
+
     m.importSkills.mockResolvedValueOnce([makeSkill({ id: "shared" })]);
     renderPanel();
     await userEvent.click(
@@ -1056,6 +1229,10 @@ describe("UnifiedSkillsPanel", () => {
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).queryByText("Pi")).not.toBeInTheDocument();
     expect(within(dialog).queryByText("Oh My Pi")).not.toBeInTheDocument();
+    // 手动加勾的应用也要带进去（ZCode 曾被漏写，勾了不生效）
+    await userEvent.click(
+      within(dialog).getByRole("checkbox", { name: "ZCode" }),
+    );
     await userEvent.click(
       within(dialog).getByRole("button", { name: "skillsPage.import.submit" }),
     );
@@ -1080,6 +1257,7 @@ describe("UnifiedSkillsPanel", () => {
           workbuddy: false,
           agy: false,
           copilot: false,
+          zcode: true,
         },
       },
     ]);

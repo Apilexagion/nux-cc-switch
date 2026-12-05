@@ -39,6 +39,7 @@ pub(crate) trait SyncBackend {
         db: &'a Database,
         settings: &'a mut Self::Settings,
         token: Option<&'a str>,
+        allow_plaintext_overwrite: bool,
     ) -> impl Future<Output = Result<Value, AppError>> + Send + 'a;
     fn download<'a>(
         db: &'a Database,
@@ -136,11 +137,18 @@ pub(crate) async fn test_connection<B: SyncBackend>(
 pub(crate) async fn sync_upload<B: SyncBackend>(
     state: &AppState,
     token: Option<String>,
+    allow_plaintext_overwrite: bool,
 ) -> Result<Value, String> {
     let db = state.db.clone();
     run_with_sync_lock(async {
         let mut settings = require_enabled_settings::<B>().map_err(AppError::Message)?;
-        let result = B::upload(&db, &mut settings, token.as_deref()).await;
+        let result = B::upload(
+            &db,
+            &mut settings,
+            token.as_deref(),
+            allow_plaintext_overwrite,
+        )
+        .await;
         map_sync_result(result, |error| {
             persist_sync_error::<B>(&mut settings, error, "manual")
         })
@@ -603,7 +611,7 @@ mod tests {
         let db = Database::memory().expect("database");
         let state = AppState::new(Arc::new(db));
         let guard = sync_mutex().lock().await;
-        let upload = sync_upload::<B>(&state, None);
+        let upload = sync_upload::<B>(&state, None, false);
         tokio::pin!(upload);
 
         assert!(

@@ -22,7 +22,7 @@ import type { ProviderResourceOverrides } from "@/types";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (_key: string, options?: { defaultValue?: string; count?: number }) => {
-      const template = options?.defaultValue ?? "";
+      const template = options?.defaultValue ?? _key;
       return options?.count === undefined
         ? template
         : template.replace("{{count}}", String(options.count));
@@ -83,10 +83,8 @@ const GLOBALLY_OFF = skill(
   skillApps({ codex: true }),
 );
 
-function skillRowCheckbox(name: string) {
-  const row = screen.getByText(name).closest("label");
-  if (!row) throw new Error(`no checklist row for ${name}`);
-  return within(row).getByRole("checkbox");
+function skillPolicy(name: string) {
+  return screen.getByRole("combobox", { name });
 }
 
 describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () => {
@@ -107,8 +105,16 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
       expect(screen.getByText("Globally Off Skill")).toBeInTheDocument();
     });
     expect(screen.getByText("Globally On Skill")).toBeInTheDocument();
-    expect(screen.getByText("全局已关闭 1 项")).toBeInTheDocument();
-    expect(screen.getByText("全局已启用 1 项")).toBeInTheDocument();
+    expect(
+      within(skillPolicy("Globally Off Skill").closest("li")!).getByText(
+        "providerOverrides.effectiveOff",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(skillPolicy("Globally On Skill").closest("li")!).getByText(
+        "providerOverrides.effectiveOn",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("勾选后写入 enabledSkillIds", async () => {
@@ -118,7 +124,9 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
     await waitFor(() => {
       expect(screen.getByText("Globally Off Skill")).toBeInTheDocument();
     });
-    fireEvent.click(skillRowCheckbox("Globally Off Skill"));
+    fireEvent.change(skillPolicy("Globally Off Skill"), {
+      target: { value: "on" },
+    });
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange.mock.calls[0][0].skills).toMatchObject({
@@ -145,7 +153,9 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
     await waitFor(() => {
       expect(screen.getByText("Globally Off Skill")).toBeInTheDocument();
     });
-    fireEvent.click(skillRowCheckbox("Globally Off Skill"));
+    fireEvent.change(skillPolicy("Globally Off Skill"), {
+      target: { value: "on" },
+    });
 
     expect(onChange.mock.calls[0][0].skills).toMatchObject({
       enabledSkillIds: ["owner/repo:off"],
@@ -168,7 +178,9 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
     await waitFor(() => {
       expect(screen.getByText("Globally On Skill")).toBeInTheDocument();
     });
-    fireEvent.click(skillRowCheckbox("Globally On Skill"));
+    fireEvent.change(skillPolicy("Globally On Skill"), {
+      target: { value: "off" },
+    });
 
     expect(onChange.mock.calls[0][0].skills).toMatchObject({
       disabledSkillIds: ["owner/repo:on"],
@@ -183,6 +195,52 @@ describe("ProviderResourceOverridesConfig 供应商级 Skill 启用名单", () =
       expect(skillsApi.getInstalled).toHaveBeenCalled();
     });
     expect(screen.queryByText("Globally Off Skill")).not.toBeInTheDocument();
-    expect(screen.queryByText("全局已关闭 1 项")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: "Globally On Skill" }),
+    ).not.toBeInTheDocument();
+  });
+  it("pauses only this client's provider override when the skill is indexed", async () => {
+    vi.mocked(skillsApi.getInstalled).mockResolvedValue([
+      { ...GLOBALLY_ON, indexedApps: ["claude"] },
+      { ...GLOBALLY_OFF, indexedApps: ["gemini"] },
+    ]);
+    renderPanel(
+      { skills: { enabled: true, disabledSkillIds: [GLOBALLY_ON.id] } },
+      vi.fn(),
+    );
+    const selected = await screen.findByRole("combobox", {
+      name: GLOBALLY_ON.name,
+    });
+    expect(selected).toBeDisabled();
+    expect(selected).toHaveValue("off");
+    expect(
+      within(selected.closest("li")!).getByText("magpiePorts.indexManaged"),
+    ).toBeVisible();
+    expect(skillPolicy(GLOBALLY_OFF.name)).toBeEnabled();
+  });
+  it("honors a legacy conflict then removes both overrides when inheriting", async () => {
+    const onChange = vi.fn();
+    renderPanel(
+      {
+        skills: {
+          enabled: true,
+          enabledSkillIds: ["owner/repo:on", "other"],
+          disabledSkillIds: ["owner/repo:on"],
+        },
+      },
+      onChange,
+    );
+    const picker = await screen.findByRole("combobox", {
+      name: "Globally On Skill",
+    });
+    expect(picker).toHaveValue("off");
+    expect(
+      within(picker.closest("li")!).getByText("providerOverrides.effectiveOff"),
+    ).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "inherit" } });
+    expect(onChange.mock.calls[0][0].skills).toMatchObject({
+      enabledSkillIds: ["other"],
+      disabledSkillIds: [],
+    });
   });
 });

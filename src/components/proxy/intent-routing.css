@@ -1,0 +1,144 @@
+/* Size against the settings panel; a wide app window may still have a narrow sheet. */
+.smart-simple {
+  container-type: inline-size;
+}
+.smart-answer-cards {
+  display: grid;
+  gap: 0.75rem;
+}
+@container (min-width: 32rem) {
+  .smart-answer-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.intent-member-list,
+.intent-fixed-target,
+.intent-group-bar,
+.intent-model-field {
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.intent-member-list {
+  container-name: intent-members;
+  --intent-actions: 0px;
+}
+.intent-member-list[data-actions="remove"] {
+  --intent-actions: var(--h-control-sm);
+}
+.intent-member-list[data-actions="reorder"] {
+  --intent-actions: calc(2 * var(--h-control-sm) + 2px);
+}
+.intent-member {
+  display: grid;
+  grid-template-columns:
+    1.25rem minmax(0, 1fr) minmax(0, 2.15fr) minmax(0, 1fr)
+    var(--intent-actions);
+  grid-template-areas: "number provider model option actions";
+  gap: 0.5rem;
+  align-items: end;
+  padding-block: 0.625rem;
+}
+.intent-member + .intent-member {
+  border-top: 1px solid hsl(var(--border));
+}
+.intent-member-number {
+  grid-area: number;
+  display: grid;
+  place-items: center;
+  height: var(--h-control);
+  font-variant-numeric: tabular-nums;
+}
+.intent-member-provider {
+  grid-area: provider;
+}
+.intent-member-model {
+  grid-area: model;
+}
+.intent-member-option {
+  grid-area: option;
+}
+.intent-member-actions {
+  grid-area: actions;
+  height: var(--h-control);
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 2px;
+}
+.intent-member[data-group="true"] .intent-member-provider {
+  grid-column: 2 / -2;
+}
+
+@container intent-members (max-width: 36rem) {
+  .intent-member {
+    grid-template-columns: 1.25rem minmax(0, 1.8fr) minmax(0, 0.85fr) var(
+        --intent-actions
+      );
+    grid-template-areas:
+      "number provider provider actions"
+      ".      model    option   option";
+  }
+}
+@container intent-members (max-width: 26rem) {
+  .intent-member {
+    grid-template-columns: 1.25rem minmax(0, 1fr) var(--intent-actions);
+    grid-template-areas:
+      "number provider actions"
+      ".      model    model"
+      ".      option   option";
+  }
+}
+.intent-member[data-group="true"] {
+  grid-template-columns: 1.25rem minmax(0, 1fr) var(--intent-actions);
+  grid-template-areas: "number provider actions";
+}
+
+.intent-model-field {
+  container-name: intent-model;
+}
+.intent-model-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.25rem;
+}
+/* Keep both commands reachable on the same line as the editable ID. */
+@container intent-model (max-width: 16rem) {
+  .intent-model-fetch {
+    width: var(--h-control);
+    padding-inline: 0;
+  }
+  .intent-model-fetch-label {
+    display: none;
+  }
+}
+
+.intent-fixed-target {
+  container-name: intent-target;
+}
+.intent-fixed-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr);
+  align-items: end;
+  gap: 0.5rem;
+}
+@container intent-target (max-width: 26rem) {
+  .intent-fixed-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.intent-group-bar {
+  container-name: intent-groups;
+}
+.intent-group-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: end;
+  gap: 0.75rem;
+}
+@container intent-groups (max-width: 27rem) {
+  .intent-group-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

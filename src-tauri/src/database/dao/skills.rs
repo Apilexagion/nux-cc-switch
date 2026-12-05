@@ -273,6 +273,26 @@ impl Database {
         Ok(())
     }
 
+    /// 当仓库配置分支仍为发现启动时的哨兵值（空串或 HEAD）且同主机/仍启用时，回写解析出的真实分支。
+    pub fn update_skill_repo_branch(
+        &self,
+        host: &str,
+        owner: &str,
+        name: &str,
+        expected_branch: &str,
+        resolved_branch: &str,
+        repo_url: Option<&str>,
+    ) -> Result<bool, AppError> {
+        let conn = lock_conn!(self.conn);
+        let affected = conn
+            .execute(
+                "UPDATE skill_repos SET branch = ?1 WHERE host = ?2 AND owner = ?3 AND name = ?4 AND branch = ?5 AND repo_url = ?6 AND enabled = 1",
+                params![resolved_branch, host, owner, name, expected_branch, repo_url.unwrap_or_default()],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+        Ok(affected > 0)
+    }
+
     /// 删除 Skill 仓库
     pub fn delete_skill_repo(&self, owner: &str, name: &str) -> Result<(), AppError> {
         self.delete_skill_repo_at(owner, name, None)

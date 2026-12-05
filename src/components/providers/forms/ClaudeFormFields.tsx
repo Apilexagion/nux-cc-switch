@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { ImeSafeInput } from "@/components/ui/ime-safe-input";
 import {
   Select,
   SelectContent,
@@ -91,7 +92,7 @@ import {
   type ClaudeModelEnvField,
 } from "./hooks/useModelState";
 import {
-  providerPresets,
+  claudePresetModelsUrl,
   type TemplateValueConfig,
 } from "@/config/claudeProviderPresets";
 
@@ -392,11 +393,7 @@ export function ClaudeFormFields({
     }
     // 当 baseURL 仍是某预设的默认值时，优先使用预设上的 modelsUrl 覆写
     // 避免多走一次失败的候选请求（如 DeepSeek 把 /models 挂在根，而不是 /anthropic 子路径下）
-    const matchedPreset = providerPresets.find((p) => {
-      const env = (p.settingsConfig as { env?: Record<string, string> })?.env;
-      return env?.ANTHROPIC_BASE_URL === baseUrl;
-    });
-    const modelsUrl = matchedPreset?.modelsUrl;
+    const modelsUrl = claudePresetModelsUrl(baseUrl);
 
     setIsFetchingModels(true);
     fetchModelsForConfig(
@@ -868,7 +865,7 @@ export function ClaudeFormFields({
                 <FormLabel htmlFor={`template-${key}`}>
                   {config.label}
                 </FormLabel>
-                <Input
+                <ImeSafeInput
                   id={`template-${key}`}
                   type="text"
                   required
@@ -878,7 +875,7 @@ export function ClaudeFormFields({
                     config.defaultValue ??
                     ""
                   }
-                  onChange={(e) => onTemplateValueChange(key, e.target.value)}
+                  onValueChange={(next) => onTemplateValueChange(key, next)}
                   placeholder={config.placeholder || config.label}
                   autoComplete="off"
                 />
@@ -1409,13 +1406,10 @@ export function ClaudeFormFields({
                       {row.label}
                     </div>
                     {row.displayNameField ? (
-                      <Input
+                      <ImeSafeInput
                         value={row.displayName ?? ""}
-                        onChange={(event) =>
-                          onModelChange(
-                            row.displayNameField!,
-                            event.target.value,
-                          )
+                        onValueChange={(next) =>
+                          onModelChange(row.displayNameField!, next)
                         }
                         placeholder={
                           modelBase ||

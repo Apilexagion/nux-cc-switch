@@ -181,7 +181,7 @@ impl Database {
 
         // 8. Proxy Config 表（三行结构，app_type 主键）
         conn.execute("CREATE TABLE IF NOT EXISTS proxy_config (
-            app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild')),
+            app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild','agy')),
             proxy_enabled INTEGER NOT NULL DEFAULT 0, listen_address TEXT NOT NULL DEFAULT '127.0.0.1',
             listen_port INTEGER NOT NULL DEFAULT 15721, enable_logging INTEGER NOT NULL DEFAULT 1,
             enabled INTEGER NOT NULL DEFAULT 0, auto_failover_enabled INTEGER NOT NULL DEFAULT 0,
@@ -235,6 +235,15 @@ impl Database {
                 circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
                 circuit_error_rate_threshold, circuit_min_requests)
                 VALUES ('grokbuild', 3, 60, 120, 600, 4, 2, 60, 0.6, 10)",
+                [],
+            )
+            .map_err(|e| AppError::Database(e.to_string()))?;
+            conn.execute(
+                "INSERT OR IGNORE INTO proxy_config (app_type, max_retries,
+                streaming_first_byte_timeout, streaming_idle_timeout, non_streaming_timeout,
+                circuit_failure_threshold, circuit_success_threshold, circuit_timeout_seconds,
+                circuit_error_rate_threshold, circuit_min_requests)
+                VALUES ('agy', 3, 60, 120, 600, 4, 2, 60, 0.6, 10)",
                 [],
             )
             .map_err(|e| AppError::Database(e.to_string()))?;
@@ -934,6 +943,11 @@ impl Database {
                         }
                         Self::set_user_version(conn, 29)?;
                     }
+                    29 => {
+                        log::info!("迁移数据库从 v29 到 v30（添加 Antigravity 代理配置）");
+                        Self::migrate_v29_to_v30(conn)?;
+                        Self::set_user_version(conn, 30)?;
+                    }
                     _ => {
                         return Err(AppError::Database(format!(
                             "未知的数据库版本 {version}，无法迁移到 {SCHEMA_VERSION}"
@@ -1340,7 +1354,7 @@ impl Database {
         // 创建新表
         conn.execute("DROP TABLE IF EXISTS proxy_config_new", [])?;
         conn.execute("CREATE TABLE proxy_config_new (
-            app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild')),
+            app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild','agy')),
             proxy_enabled INTEGER NOT NULL DEFAULT 0, listen_address TEXT NOT NULL DEFAULT '127.0.0.1',
             listen_port INTEGER NOT NULL DEFAULT 15721, enable_logging INTEGER NOT NULL DEFAULT 1,
             enabled INTEGER NOT NULL DEFAULT 0, auto_failover_enabled INTEGER NOT NULL DEFAULT 0,
@@ -1895,6 +1909,18 @@ impl Database {
 
     /// v13 -> v14: allow Grok Build to own an independent proxy configuration row.
     fn migrate_v13_to_v14(conn: &Connection) -> Result<(), AppError> {
+        Self::rebuild_proxy_config_with_app(conn, "grokbuild")
+    }
+
+    /// v29 -> v30: Antigravity 的路由模式有了故障转移，要一行自己的代理配置。
+    fn migrate_v29_to_v30(conn: &Connection) -> Result<(), AppError> {
+        Self::rebuild_proxy_config_with_app(conn, "agy")
+    }
+
+    /// 按最新的 CHECK（允许的应用清单）重建 `proxy_config`，保留已有的行，再补上 `app` 这一行
+    /// （取列默认值）。SQLite 改不了 CHECK，只能重建。新库也会在最新结构上把整条迁移链跑一遍，
+    /// 表里已经有后来才加的应用行，所以每次重建都用最新的清单，否则拷贝时会被旧 CHECK 拒掉。
+    fn rebuild_proxy_config_with_app(conn: &Connection, app: &str) -> Result<(), AppError> {
         if !Self::table_exists(conn, "proxy_config")? {
             return Ok(());
         }
@@ -1903,7 +1929,7 @@ impl Database {
             .map_err(|e| AppError::Database(e.to_string()))?;
         conn.execute(
             "CREATE TABLE proxy_config_v14 (
-                app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild')),
+                app_type TEXT PRIMARY KEY CHECK (app_type IN ('claude','codex','gemini','grokbuild','agy')),
                 proxy_enabled INTEGER NOT NULL DEFAULT 0,
                 listen_address TEXT NOT NULL DEFAULT '127.0.0.1',
                 listen_port INTEGER NOT NULL DEFAULT 15721,
@@ -1989,8 +2015,8 @@ impl Database {
         conn.execute("ALTER TABLE proxy_config_v14 RENAME TO proxy_config", [])
             .map_err(|e| AppError::Database(e.to_string()))?;
         conn.execute(
-            "INSERT OR IGNORE INTO proxy_config (app_type) VALUES ('grokbuild')",
-            [],
+            "INSERT OR IGNORE INTO proxy_config (app_type) VALUES (?1)",
+            [app],
         )
         .map_err(|e| AppError::Database(e.to_string()))?;
 
@@ -4688,6 +4714,64 @@ mod tests {
     }
 
     #[test]
+    fn migrate_v29_to_v30_adds_agy_proxy_row_and_preserves_values() -> Result<(), AppError> {
+        // 造一个 v29 的表：CHECK 里没有 agy，没有 agy 这一行。
+        let conn = Connection::open_in_memory()?;
+        Database::create_tables_on_conn(&conn)?;
+        let ddl: String = conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'proxy_config'",
+            [],
+            |row| row.get(0),
+        )?;
+        conn.execute("DELETE FROM proxy_config WHERE app_type = 'agy'", [])?;
+        conn.execute("ALTER TABLE proxy_config RENAME TO proxy_config_old", [])?;
+        conn.execute(&ddl.replace(",'agy'", ""), [])?;
+        conn.execute(
+            "INSERT INTO proxy_config SELECT * FROM proxy_config_old",
+            [],
+        )?;
+        conn.execute("DROP TABLE proxy_config_old", [])?;
+        assert!(conn
+            .execute("INSERT INTO proxy_config (app_type) VALUES ('agy')", [])
+            .is_err());
+        conn.execute(
+            "UPDATE proxy_config SET auto_failover_enabled = 1, max_retries = 7 WHERE app_type = 'gemini'",
+            [],
+        )?;
+        conn.execute(
+            "UPDATE proxy_config SET codex_chatgpt_auth_takeover = 1 WHERE app_type = 'codex'",
+            [],
+        )?;
+        Database::set_user_version(&conn, 29)?;
+
+        Database::apply_schema_migrations_on_conn(&conn)?;
+
+        assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        let agy: (i64, i64) = conn.query_row(
+            "SELECT enabled, auto_failover_enabled FROM proxy_config WHERE app_type = 'agy'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(agy, (0, 0));
+        let gemini: (i64, i64) = conn.query_row(
+            "SELECT auto_failover_enabled, max_retries FROM proxy_config WHERE app_type = 'gemini'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        assert_eq!(gemini, (1, 7));
+        let takeover: i64 = conn.query_row(
+            "SELECT codex_chatgpt_auth_takeover FROM proxy_config WHERE app_type = 'codex'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(
+            takeover, 1,
+            "upgrading must preserve the fork takeover flag"
+        );
+        Ok(())
+    }
+
+    #[test]
     fn migrate_v13_to_v14_adds_grokbuild_proxy_row_and_preserves_values() -> Result<(), AppError> {
         let conn = Connection::open_in_memory()?;
         Database::create_tables_on_conn(&conn)?;
@@ -5692,10 +5776,10 @@ mod tests {
     fn kimi_migration_rolls_back_schema_and_version_then_can_retry() -> Result<(), AppError> {
         use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 
-        fn deny_proxy_config_alter(context: AuthContext<'_>) -> Authorization {
+        fn deny_prompt_repair(context: AuthContext<'_>) -> Authorization {
             match context.action {
                 AuthAction::AlterTable {
-                    table_name: "proxy_config",
+                    table_name: "prompts",
                     ..
                 } => Authorization::Deny,
                 _ => Authorization::Allow,
@@ -5707,18 +5791,20 @@ mod tests {
             "CREATE TABLE mcp_servers (id TEXT PRIMARY KEY, enabled_codex BOOLEAN);
              CREATE TABLE skills (id TEXT PRIMARY KEY, enabled_claude BOOLEAN);
              CREATE TABLE proxy_config (app_type TEXT PRIMARY KEY);
+             CREATE TABLE prompts (id TEXT PRIMARY KEY);
              INSERT INTO mcp_servers VALUES ('m', 1);
              INSERT INTO skills VALUES ('s', 1);",
         )?;
         Database::set_user_version(&conn, 21)?;
-        // Fail the post-migration fork-column repair, after both Kimi columns and
-        // user_version=SCHEMA_VERSION have already been written inside the savepoint.
-        conn.authorizer(Some(deny_proxy_config_alter));
+        // v30 rebuilds proxy_config with the fork column already present. Fail the
+        // final prompts repair instead, after Kimi columns, that rebuild and the
+        // current user_version have all been written inside the savepoint.
+        conn.authorizer(Some(deny_prompt_repair));
         let error = Database::apply_schema_migrations_on_conn(&conn)
             .expect_err("post-migration schema repair must fail");
         conn.authorizer(None::<fn(AuthContext<'_>) -> Authorization>);
 
-        assert!(error.to_string().contains("codex_chatgpt_auth_takeover"));
+        assert!(error.to_string().contains("append_content"));
         assert!(
             conn.is_autocommit(),
             "failed migration must release its savepoint"
@@ -5728,9 +5814,21 @@ mod tests {
             assert!(!Database::has_column(&conn, table, "enabled_kimi")?);
             assert!(!Database::has_column(&conn, table, "enabled_mcode")?);
         }
+        assert!(!Database::has_column(
+            &conn,
+            "proxy_config",
+            "codex_chatgpt_auth_takeover"
+        )?);
+        assert!(!Database::has_column(&conn, "prompts", "append_content")?);
 
         Database::apply_schema_migrations_on_conn(&conn)?;
         assert_eq!(Database::get_user_version(&conn)?, SCHEMA_VERSION);
+        assert!(Database::has_column(&conn, "prompts", "append_content")?);
+        assert!(Database::has_column(
+            &conn,
+            "proxy_config",
+            "codex_chatgpt_auth_takeover"
+        )?);
         for (table, flag) in [
             ("mcp_servers", "enabled_codex"),
             ("skills", "enabled_claude"),

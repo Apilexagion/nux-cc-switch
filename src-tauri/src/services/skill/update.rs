@@ -482,6 +482,7 @@ impl SkillService {
 
         let dest = ssot_dir.join(&skill.directory);
         let mut deployments = Vec::new();
+        let mut managed_update_paths = Vec::new();
         for app in [
             AppType::Pi,
             AppType::Mcode,
@@ -493,13 +494,16 @@ impl SkillService {
             AppType::WorkBuddy,
             AppType::Codebuddy,
         ] {
-            if skill.apps.is_enabled_for(&app) {
+            if skill.apps.is_enabled_for(&app) && !Self::indexed_ids(&app)?.contains(&skill.id) {
                 let destination =
                     Self::get_distinct_app_skills_dir(&ssot_dir, &app)?.join(&skill.directory);
+                if app != AppType::Pi {
+                    managed_update_paths.push(destination.clone());
+                }
                 if let Some(deployment) =
-                    Self::inspect_pi_skill_destination(&dest, &destination, &skill.directory)?
+                    Self::inspect_pi_skill_destination(&dest, &destination, &skill.directory, &app)?
                 {
-                    deployments.push((destination, deployment));
+                    deployments.push((destination, deployment, app));
                 }
             }
         }
@@ -559,20 +563,7 @@ impl SkillService {
                 &dest,
                 &skill.directory,
                 &deployments,
-                &[
-                    AppType::Omp,
-                    AppType::Mcode,
-                    AppType::Agy,
-                    AppType::Kimi,
-                    AppType::Dsh,
-                    AppType::Copilot,
-                    AppType::WorkBuddy,
-                    AppType::Codebuddy,
-                ]
-                .iter()
-                .filter(|app| skill.apps.is_enabled_for(app))
-                .map(|app| Self::get_app_skills_dir(app).map(|dir| dir.join(&skill.directory)))
-                .collect::<Result<Vec<_>>>()?,
+                &managed_update_paths,
                 || {
                     if !db.update_skill_metadata(&updated_metadata)? {
                         return Err(anyhow!("Skill no longer installed: {}", skill.id));
@@ -581,12 +572,13 @@ impl SkillService {
                 },
             )?
         } else {
-            for (destination, deployment) in deployments {
+            for (destination, deployment, app) in deployments {
                 Self::refresh_pi_skill_destination(
                     &dest,
                     &destination,
                     &updated_metadata.directory,
                     &deployment,
+                    &app,
                 )?;
             }
             Self::persist_updated_skill_metadata(db, &updated_metadata)?
@@ -669,7 +661,7 @@ impl SkillService {
         source: &Path,
         ssot: &Path,
         directory: &str,
-        deployments: &[(PathBuf, PiSkillDeployment)],
+        deployments: &[(PathBuf, PiSkillDeployment, AppType)],
         commit: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         Self::update_managed_skill_files(
@@ -686,14 +678,14 @@ impl SkillService {
         source: &Path,
         ssot: &Path,
         directory: &str,
-        deployments: &[(PathBuf, PiSkillDeployment)],
+        deployments: &[(PathBuf, PiSkillDeployment, AppType)],
         native_targets: &[PathBuf],
         commit: impl FnOnce() -> Result<T>,
     ) -> Result<T> {
         Self::validate_sync_source_dir(source, directory)?;
         let mut targets = vec![(ssot.to_path_buf(), false)];
-        for (destination, deployment) in deployments {
-            Self::ensure_pi_skill_destination_matches(ssot, destination, directory)?;
+        for (destination, deployment, app) in deployments {
+            Self::ensure_pi_skill_destination_matches(ssot, destination, directory, app)?;
             if targets
                 .iter()
                 .any(|(target, _)| Self::paths_same_entry(target, destination))

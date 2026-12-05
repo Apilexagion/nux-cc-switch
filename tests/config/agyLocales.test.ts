@@ -35,14 +35,13 @@ describe("Antigravity locale parity", () => {
   });
 
   it.each([en, ja, tr, zh, zhTW])(
-    "describes temporary credential files and preserves terminal placeholders",
+    "describes gateway configuration and preserves terminal placeholders",
     (locale) => {
       const dialog = locale.provider.openTerminalDialog;
       expect(dialog.description).toContain("{{name}}");
       expect(dialog.description).toContain("{{app}}");
-      expect(dialog.isolationBodyAgy).toContain("{{name}}");
-      expect(dialog.isolationBodyAgy).toContain("0600");
-      expect(locale.provider.form.agy.envFileHint).toContain("0600");
+      expect(locale.provider.form.agy.keyFieldsHint).toBeTruthy();
+      expect(locale.provider.form.agy.configJsonHelp).toContain("config.json");
       expect(dialog.agySwitchBody).toContain("{{account}}");
       expect(locale.authCenter.pending.browserNote).toContain("{{service}}");
       expect(locale.authCenter.agy.addedOn).toContain("{{date}}");

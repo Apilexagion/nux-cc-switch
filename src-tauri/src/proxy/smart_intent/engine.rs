@@ -24,6 +24,20 @@ pub(crate) struct Trace {
     pub elapsed_ms: u64,
     #[serde(skip)]
     pub(crate) receipt: Option<Receipt>,
+    #[serde(skip)]
+    pub(crate) more_receipts: Vec<Receipt>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) groups: Vec<GroupStep>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct GroupStep {
+    pub group: String,
+    pub status: &'static str,
+    pub category: Option<usize>,
+    pub classifier: Option<usize>,
+    pub elapsed_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -54,6 +68,8 @@ impl Decision {
                 classifier: classifier.map(|i| i + 1),
                 elapsed_ms: 0,
                 receipt: None,
+                more_receipts: vec![],
+                groups: vec![],
             },
         }
     }
@@ -62,7 +78,7 @@ impl Decision {
 #[derive(Default)]
 struct State {
     turns: HashMap<Key, (Instant, Arc<OnceCell<Decision>>)>,
-    previous: HashMap<Key, (Instant, Option<usize>)>,
+    previous: HashMap<Key, (Instant, Option<usize>, Key)>,
     failed: HashMap<Key, Instant>,
     warm: HashMap<Key, (Instant, Receipt)>,
 }
@@ -93,7 +109,7 @@ impl Engine {
         if st
             .previous
             .get(&ticket.thread)
-            .is_none_or(|(at, _)| *at != ticket.generation)
+            .is_none_or(|v| v.0 != ticket.generation)
         {
             return;
         }
@@ -107,6 +123,7 @@ impl Engine {
     }
     /// The caller owns authorization, request normalization and transport. Cache only
     /// hashes and category indexes. Single-flight is scoped to the app/session/config.
+    #[cfg(test)]
     pub(crate) async fn decide<F, Fut>(
         &self,
         cfg: &SmartConfig,
@@ -119,6 +136,32 @@ impl Engine {
         F: Fn(usize, Option<usize>) -> Fut,
         Fut: Future<Output = Result<Option<usize>, ()>>,
     {
+        self.decide_until(
+            cfg,
+            app,
+            session,
+            turn,
+            tokio::time::Instant::now() + Duration::from_millis(cfg.timeout_ms),
+            ask,
+        )
+        .await
+    }
+
+    pub(crate) async fn decide_until<F, Fut>(
+        &self,
+        cfg: &SmartConfig,
+        app: &str,
+        session: impl AsRef<[u8]>,
+        turn: &Turn,
+        shared_deadline: tokio::time::Instant,
+        ask: F,
+    ) -> Decision
+    where
+        F: Fn(usize, Option<usize>) -> Fut,
+        Fut: Future<Output = Result<Option<usize>, ()>>,
+    {
+        let start = tokio::time::Instant::now();
+        let deadline = shared_deadline.min(start + Duration::from_millis(cfg.timeout_ms));
         let now = Instant::now();
         let revision = serde_json::to_vec(cfg).unwrap_or_default();
         let domain = fingerprint(&[app.as_bytes(), &revision]);
@@ -154,6 +197,16 @@ impl Engine {
                     None,
                 );
             }
+            // A client can send a single user string with no response/turn id.
+            // "continue" after a different task is a new judgment, not a replay
+            // of the identical word from several turns ago.
+            if turn.unanchored
+                && !turn.exact_only
+                && st.previous.get(&thread).is_some_and(|v| v.2 != key)
+                && st.turns.get(&key).is_some_and(|v| v.1.initialized())
+            {
+                st.turns.remove(&key);
+            }
             if let Some((_, cell)) = st.turns.get(&key) {
                 if let Some(previous) = cell.get() {
                     let mut d = previous.clone();
@@ -183,8 +236,6 @@ impl Engine {
                 .clone();
             (cell, previous)
         };
-        let max_wait = Duration::from_millis(cfg.timeout_ms);
-        let start = tokio::time::Instant::now();
         let value = cell.get_or_init(|| async {
             let Ok(_permit) = self.slots.try_acquire() else {
                 return Decision::new("busy", previous, None);
@@ -203,6 +254,7 @@ impl Engine {
                     &domain,
                     target.provider_id.as_bytes(),
                     target.model.as_bytes(),
+                    &[target.protocol as u8],
                 ]);
                 if self
                     .state
@@ -213,7 +265,7 @@ impl Engine {
                 {
                     continue;
                 }
-                let remaining = max_wait.saturating_sub(start.elapsed());
+                let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
                 if remaining.is_zero() {
                     break;
                 }
@@ -253,7 +305,7 @@ impl Engine {
                                 && st
                                     .previous
                                     .get(&thread)
-                                    .is_some_and(|(at, _)| *at == r.generation)
+                                    .is_some_and(|v| v.0 == r.generation)
                         })
                     {
                         decision.category = Some(prev);
@@ -284,14 +336,14 @@ impl Engine {
                     st.previous.remove(&k);
                 }
             }
-            if st.previous.get(&thread).is_none_or(|(at, _)| *at <= now) {
-                st.previous.insert(thread, (now, decision.category));
+            if st.previous.get(&thread).is_none_or(|v| v.0 <= now) {
+                st.previous.insert(thread, (now, decision.category, key));
             }
             decision
         });
         // A cancelled leader releases its OnceCell. A waiter never inherits a new
         // full timeout: the deadline is from admission of its own request.
-        tokio::time::timeout_at(start + max_wait + Duration::from_millis(5), value)
+        tokio::time::timeout_at(deadline + Duration::from_millis(5), value)
             .await
             .cloned()
             .unwrap_or_else(|_| Decision::new("timeout", previous, None))

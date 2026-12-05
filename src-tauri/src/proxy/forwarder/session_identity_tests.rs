@@ -836,37 +836,110 @@ async fn session_identity_2xx_failure_before_output_can_retry_without_duplicate_
 }
 
 #[tokio::test]
-async fn session_identity_after_stream_output_does_not_replay() {
-    let stream = concat!(
-        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"只输出一次\"}\n\n",
-        "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"session_turn_limit_exceeded\",\"message\":\"limit\"}}}\n\n"
-    );
-    let upstream = upstream(vec![
-        Step {
+async fn session_identity_stream_line_endings_preserve_rotation_notice_and_metadata() {
+    for newline in ["\n", "\r\n", "\r"] {
+        let failure = Step {
             status: StatusCode::OK,
             content_type: "text/event-stream",
-            body: stream.to_string(),
+            body: concat!(
+                "event: response.created\ndata: {\"type\":\"response.created\"}\n\n",
+                "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"session_turn_limit_exceeded\",\"message\":\"limit\"}}}\n\n"
+            ).replace('\n', newline),
             turn_state: None,
-        },
-        ok(),
-    ])
-    .await;
-    let provider = provider(&upstream, Some(true));
-    let session = uuid::Uuid::new_v4().to_string();
-    let mut request = body(&session);
-    request["stream"] = json!(true);
-    let response = consume(
-        send(
-            &forwarder(&provider, &session),
-            &provider,
-            headers(&session, "turn-current"),
-            request,
+        };
+        let output = json!({"type":"function_call","call_id":"preserved-call","name":"lookup","arguments":"{}"});
+        let completed = json!({"type":"response.completed","sequence_number":1,"response":{"id":"preserved-response","status":"completed","output":[output.clone()],"usage":{"output_tokens":5}}});
+        let success = Step {
+            status: StatusCode::OK,
+            content_type: "text/event-stream",
+            body: format!(
+                "event: response.created\ndata: {{\"type\":\"response.created\",\"sequence_number\":0}}\n\nid: preserved-id\n: preserved-comment\nretry: 1500\nevent: response.completed\ndata: {completed}\n\n"
+            ).replace('\n', newline),
+            turn_state: None,
+        };
+        let upstream = upstream(vec![failure, success]).await;
+        let provider = provider(&upstream, Some(true));
+        let session = uuid::Uuid::new_v4().to_string();
+        let mut request = body(&session);
+        request["stream"] = json!(true);
+        let bytes = consume(
+            send(
+                &forwarder(&provider, &session),
+                &provider,
+                headers(&session, "turn-current"),
+                request,
+            )
+            .await,
         )
-        .await,
-    )
-    .await;
-    assert_eq!(response.as_ref(), stream.as_bytes());
-    assert_eq!(upstream.seen.lock().await.len(), 1);
+        .await;
+        let text = std::str::from_utf8(&bytes).unwrap();
+        assert!(!text.contains("response.failed"));
+        for metadata in ["id: preserved-id", ": preserved-comment", "retry: 1500"] {
+            assert!(text.contains(metadata), "续接不能丢弃 SSE 元数据");
+        }
+        let mut sse = crate::proxy::sse::SseBuffer::new();
+        sse.push_bytes(&bytes).unwrap();
+        let mut events = Vec::<Value>::new();
+        while let Some(block) = sse.next_block() {
+            let data = crate::proxy::sse::split_sse_lines(block)
+                .into_iter()
+                .filter_map(|line| crate::proxy::sse::strip_sse_field(line, "data"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            events.push(serde_json::from_str(&data).unwrap());
+        }
+        assert_eq!(events.len(), 8, "只追加一次成功提示");
+        for (sequence, event) in events.iter().enumerate() {
+            assert_eq!(event["sequence_number"], sequence);
+        }
+        let response = &events.last().unwrap()["response"];
+        assert_eq!(response["id"], "preserved-response");
+        assert_eq!(response["output"][0], output);
+        assert_eq!(response["usage"], json!({"output_tokens":5}));
+        assert_eq!(
+            response["output"][1]["content"][0]["text"],
+            "身份已切换，聊天记录已保留。"
+        );
+        let seen = upstream.seen.lock().await;
+        assert_eq!(seen.len(), 2);
+        assert_ne!(seen[0].headers["session_id"], seen[1].headers["session_id"]);
+    }
+}
+
+#[tokio::test]
+async fn session_identity_after_stream_output_does_not_replay() {
+    for newline in ["\n", "\r\n", "\r"] {
+        let stream = concat!(
+        "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"只输出一次\"}\n\n",
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"code\":\"session_turn_limit_exceeded\",\"message\":\"limit\"}}}\n\n"
+    ).replace('\n', newline);
+        let upstream = upstream(vec![
+            Step {
+                status: StatusCode::OK,
+                content_type: "text/event-stream",
+                body: stream.to_string(),
+                turn_state: None,
+            },
+            ok(),
+        ])
+        .await;
+        let provider = provider(&upstream, Some(true));
+        let session = uuid::Uuid::new_v4().to_string();
+        let mut request = body(&session);
+        request["stream"] = json!(true);
+        let response = consume(
+            send(
+                &forwarder(&provider, &session),
+                &provider,
+                headers(&session, "turn-current"),
+                request,
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(response.as_ref(), stream.as_bytes());
+        assert_eq!(upstream.seen.lock().await.len(), 1);
+    }
 }
 
 #[tokio::test]

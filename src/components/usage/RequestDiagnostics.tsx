@@ -162,6 +162,21 @@ export function RequestDiagnostics({ requestId }: { requestId: string }) {
               {record.smartIntent.classifier != null &&
                 ` · ${t("smartIntent.classifier")} #${record.smartIntent.classifier}`}
               {` · ${record.smartIntent.elapsedMs} ms`}
+              {!!record.smartIntent.groups?.length && (
+                <ol className="mt-1 space-y-1">
+                  {record.smartIntent.groups.map((step) => (
+                    <li key={step.group} className="break-words">
+                      {step.group} ·{" "}
+                      {t(`smartIntent.status.${step.status}`, step.status)}
+                      {step.category != null &&
+                        ` · ${t("smartIntent.category")} #${step.category}`}
+                      {step.classifier != null &&
+                        ` · ${t("smartIntent.classifier")} #${step.classifier}`}
+                      {` · ${step.elapsedMs} ms`}
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
           )}
           {!!record.route?.length && (
@@ -195,7 +210,7 @@ export function RequestDiagnostics({ requestId }: { requestId: string }) {
                         : `${attempt.durationMs} ms`}
                     </span>
                   </div>
-                  <p className="m-0 mt-1 break-all font-mono text-caption text-fg-3">
+                  <p className="selectable m-0 mt-1 break-all font-mono text-caption text-fg-3">
                     {attempt.model}
                   </p>
                   {phases.length > 0 && (
@@ -257,7 +272,7 @@ export function RequestDiagnostics({ requestId }: { requestId: string }) {
                     </p>
                   )}
                   {attempt.error && (
-                    <p className="m-0 mt-2 whitespace-pre-wrap break-all text-caption text-danger">
+                    <p className="selectable m-0 mt-2 whitespace-pre-wrap break-all text-caption text-danger">
                       {attempt.error}
                     </p>
                   )}

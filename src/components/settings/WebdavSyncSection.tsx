@@ -278,18 +278,24 @@ export function WebdavSyncSection({
       setUndoBusy(false);
     }
   };
-  const planView = plan && (
-    <div className="space-y-1 border-t pt-2">
-      <strong>{t("magpiePorts.syncDiff", { count: plan.total })}</strong>
-      <p>{t("magpiePorts.syncScope")}</p>
-      <ul className="max-h-40 overflow-auto">
-        {plan.changes.map((r, i) => (
-          <li key={i}>
-            {t("magpiePorts." + r.action)} · {r.group} · {r.name}
-          </li>
-        ))}
-      </ul>
-    </div>
+  const planView = plan?.opaqueRemote ? (
+    <p className="text-warning-text">
+      {t("settings.webdavSync.encryptedDiffUnavailable")}
+    </p>
+  ) : (
+    plan && (
+      <div className="space-y-1 border-t pt-2">
+        <strong>{t("magpiePorts.syncDiff", { count: plan.total })}</strong>
+        <p>{t("magpiePorts.syncScope")}</p>
+        <ul className="max-h-40 overflow-auto">
+          {plan.changes.map((r, i) => (
+            <li key={i}>
+              {t("magpiePorts." + r.action)} · {r.group} · {r.name}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
   );
   const [actionState, setActionState] = useState<ActionState>("idle");
   const [dirty, setDirty] = useState(false);
@@ -322,6 +328,7 @@ export function WebdavSyncSection({
     remoteRoot: config?.remoteRoot ?? "cc-switch-sync",
     profile: config?.profile ?? "default",
     autoSync: config?.autoSync ?? false,
+    encryptionKey: config?.encryptionKey ?? "",
   }));
 
   // ─── S3 form state ─────────────────────────────────────────
@@ -343,6 +350,9 @@ export function WebdavSyncSection({
   );
   const [s3Profile, setS3Profile] = useState(s3Config?.profile ?? "default");
   const [s3AutoSync, setS3AutoSync] = useState(s3Config?.autoSync ?? false);
+  const [s3EncryptionKey, setS3EncryptionKey] = useState(
+    s3Config?.encryptionKey ?? "",
+  );
   const [s3Enabled, setS3Enabled] = useState(s3Config?.enabled ?? false);
   const [s3SecretTouched, setS3SecretTouched] = useState(false);
   const [s3Dirty, setS3Dirty] = useState(false);
@@ -355,6 +365,8 @@ export function WebdavSyncSection({
   const [s3RemoteInfo, setS3RemoteInfo] = useState<RemoteSnapshotInfo | null>(
     null,
   );
+  const [s3ConfirmPlaintextOverwrite, setS3ConfirmPlaintextOverwrite] =
+    useState(false);
 
   const activeS3Preset = S3_PRESETS.find((p) => p.id === s3Preset);
 
@@ -368,6 +380,8 @@ export function WebdavSyncSection({
   // Confirmation dialog state
   const [dialogType, setDialogType] = useState<DialogType>(null);
   const [remoteInfo, setRemoteInfo] = useState<RemoteSnapshotInfo | null>(null);
+  const [confirmPlaintextOverwrite, setConfirmPlaintextOverwrite] =
+    useState(false);
   const [showAutoSyncConfirm, setShowAutoSyncConfirm] = useState(false);
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   // Set while a cleared config is still on its way down from the parent, so
@@ -379,11 +393,13 @@ export function WebdavSyncSection({
   const closeDialog = useCallback(() => {
     setDialogType(null);
     setRemoteInfo(null);
+    setConfirmPlaintextOverwrite(false);
   }, []);
 
   const closeS3Dialog = useCallback(() => {
     setS3DialogType(null);
     setS3RemoteInfo(null);
+    setS3ConfirmPlaintextOverwrite(false);
   }, []);
 
   // Cleanup justSaved timer on unmount
@@ -431,6 +447,7 @@ export function WebdavSyncSection({
         remoteRoot: nextRemoteRoot,
         profile: nextProfile,
         autoSync: config.autoSync ?? false,
+        encryptionKey: config.encryptionKey ?? "",
       };
     });
     setPasswordTouched(false);
@@ -453,6 +470,7 @@ export function WebdavSyncSection({
     setS3RemoteRoot(s3Config.remoteRoot ?? "cc-switch-sync");
     setS3Profile(s3Config.profile ?? "default");
     setS3AutoSync(s3Config.autoSync ?? false);
+    setS3EncryptionKey(s3Config.encryptionKey ?? "");
     setS3Enabled(s3Config.enabled ?? false);
     setS3SecretTouched(false);
   }, [s3Config, s3Dirty]);
@@ -534,6 +552,7 @@ export function WebdavSyncSection({
       remoteRoot: form.remoteRoot.trim() || "cc-switch-sync",
       profile: form.profile.trim() || "default",
       autoSync: form.autoSync,
+      encryptionKey: form.encryptionKey,
     };
   }, [form, passwordTouched]);
 
@@ -628,6 +647,7 @@ export function WebdavSyncSection({
         remoteRoot: "cc-switch-sync",
         profile: "default",
         autoSync: false,
+        encryptionKey: "",
       });
       setPresetId(detectPreset(""));
       setDirty(false);
@@ -658,9 +678,25 @@ export function WebdavSyncSection({
       if ("empty" in info) {
         setRemoteInfo(null);
       } else {
+        if (info.layout !== "legacy") {
+          if (info.encryptionStatus === "key_mismatch") {
+            toast.error(t("settings.webdavSync.encryptionKeyMismatch"));
+            setActionState("idle");
+            return;
+          }
+          if (
+            info.encryptionStatus === "unsupported_version" ||
+            info.encryptionStatus === "malformed"
+          ) {
+            toast.error(t("settings.webdavSync.encryptionUnsupported"));
+            setActionState("idle");
+            return;
+          }
+        }
         setRemoteInfo(info);
       }
       setPlan(await settingsApi.previewSyncChanges("webdav", true));
+      setConfirmPlaintextOverwrite(false);
       setDialogType("upload");
     } catch {
       setRemoteInfo(null);
@@ -677,11 +713,15 @@ export function WebdavSyncSection({
       toast.error(t("settings.webdavSync.unsavedChanges"));
       return;
     }
+    const allowPlaintext =
+      remoteInfo?.layout !== "legacy" &&
+      remoteInfo?.encryptionStatus === "missing_key" &&
+      confirmPlaintextOverwrite;
     closeDialog();
     setActionState("uploading");
     try {
       if (!plan) throw new Error(t("magpiePorts.planRequired"));
-      await settingsApi.webdavSyncUpload(plan.token);
+      await settingsApi.webdavSyncUpload(plan.token, allowPlaintext);
       toast.success(t("settings.webdavSync.uploadSuccess"));
       await queryClient.invalidateQueries();
     } catch (error) {
@@ -693,7 +733,15 @@ export function WebdavSyncSection({
     } finally {
       setActionState("idle");
     }
-  }, [plan, closeDialog, dirty, queryClient, t]);
+  }, [
+    plan,
+    closeDialog,
+    confirmPlaintextOverwrite,
+    dirty,
+    queryClient,
+    remoteInfo,
+    t,
+  ]);
 
   /** Fetch remote info, then open download confirmation dialog. */
   const handleDownloadClick = useCallback(async () => {
@@ -717,6 +765,21 @@ export function WebdavSyncSection({
               t("common.unknown"),
           }),
         );
+        return;
+      }
+      if (info.encryptionStatus === "missing_key") {
+        toast.error(t("settings.webdavSync.encryptionMissingKey"));
+        return;
+      }
+      if (info.encryptionStatus === "key_mismatch") {
+        toast.error(t("settings.webdavSync.encryptionKeyMismatch"));
+        return;
+      }
+      if (
+        info.encryptionStatus === "unsupported_version" ||
+        info.encryptionStatus === "malformed"
+      ) {
+        toast.error(t("settings.webdavSync.encryptionUnsupported"));
         return;
       }
       setRemoteInfo(info);
@@ -788,6 +851,7 @@ export function WebdavSyncSection({
       remoteRoot: s3RemoteRoot.trim() || "cc-switch-sync",
       profile: s3Profile.trim() || "default",
       preset: s3Preset,
+      encryptionKey: s3EncryptionKey,
     };
   }, [
     s3Enabled,
@@ -800,6 +864,7 @@ export function WebdavSyncSection({
     s3RemoteRoot,
     s3Profile,
     s3Preset,
+    s3EncryptionKey,
   ]);
 
   // ─── S3 Handlers ──────────────────────────────────────────
@@ -887,6 +952,7 @@ export function WebdavSyncSection({
       setS3RemoteRoot("cc-switch-sync");
       setS3Profile("default");
       setS3AutoSync(false);
+      setS3EncryptionKey("");
       setS3Enabled(false);
       setS3Dirty(false);
       setS3SecretTouched(false);
@@ -915,9 +981,23 @@ export function WebdavSyncSection({
       if ("empty" in info) {
         setS3RemoteInfo(null);
       } else {
+        if (info.encryptionStatus === "key_mismatch") {
+          toast.error(t("settings.webdavSync.encryptionKeyMismatch"));
+          setS3ActionState("idle");
+          return;
+        }
+        if (
+          info.encryptionStatus === "unsupported_version" ||
+          info.encryptionStatus === "malformed"
+        ) {
+          toast.error(t("settings.webdavSync.encryptionUnsupported"));
+          setS3ActionState("idle");
+          return;
+        }
         setS3RemoteInfo(info);
       }
       setPlan(await settingsApi.previewSyncChanges("s3", true));
+      setS3ConfirmPlaintextOverwrite(false);
       setS3DialogType("upload");
     } catch {
       setS3RemoteInfo(null);
@@ -933,11 +1013,14 @@ export function WebdavSyncSection({
       toast.error(t("settings.s3Sync.unsavedChanges"));
       return;
     }
+    const allowPlaintext =
+      s3RemoteInfo?.encryptionStatus === "missing_key" &&
+      s3ConfirmPlaintextOverwrite;
     closeS3Dialog();
     setS3ActionState("uploading");
     try {
       if (!plan) throw new Error(t("magpiePorts.planRequired"));
-      await settingsApi.s3SyncUpload(plan.token);
+      await settingsApi.s3SyncUpload(plan.token, allowPlaintext);
       toast.success(t("settings.s3Sync.uploadSuccess"));
       await queryClient.invalidateQueries();
     } catch (error) {
@@ -949,7 +1032,15 @@ export function WebdavSyncSection({
     } finally {
       setS3ActionState("idle");
     }
-  }, [plan, closeS3Dialog, s3Dirty, queryClient, t]);
+  }, [
+    plan,
+    closeS3Dialog,
+    s3ConfirmPlaintextOverwrite,
+    s3Dirty,
+    queryClient,
+    s3RemoteInfo,
+    t,
+  ]);
 
   const handleS3DownloadClick = useCallback(async () => {
     if (s3Dirty) {
@@ -969,6 +1060,21 @@ export function WebdavSyncSection({
             version: info.version,
           }),
         );
+        return;
+      }
+      if (info.encryptionStatus === "missing_key") {
+        toast.error(t("settings.webdavSync.encryptionMissingKey"));
+        return;
+      }
+      if (info.encryptionStatus === "key_mismatch") {
+        toast.error(t("settings.webdavSync.encryptionKeyMismatch"));
+        return;
+      }
+      if (
+        info.encryptionStatus === "unsupported_version" ||
+        info.encryptionStatus === "malformed"
+      ) {
+        toast.error(t("settings.webdavSync.encryptionUnsupported"));
         return;
       }
       setS3RemoteInfo(info);
@@ -1036,7 +1142,8 @@ export function WebdavSyncSection({
     closeDialog();
     try {
       if (pendingSyncType === "s3") {
-        // Disable WebDAV
+        // Disable WebDAV (keep the saved encryption key so re-enabling
+        // doesn't silently drop it)
         const disabledWebdav: WebDavSyncSettings = {
           ...config,
           enabled: false,
@@ -1095,6 +1202,14 @@ export function WebdavSyncSection({
     remoteInfo?.dbCompatVersion,
   );
   const remoteIsLegacy = remoteInfo?.layout === "legacy";
+  const remoteRequiresPlaintextConfirm = Boolean(
+    remoteInfo &&
+      !remoteIsLegacy &&
+      remoteInfo.encryptionStatus === "missing_key",
+  );
+  const s3RemoteRequiresPlaintextConfirm = Boolean(
+    s3RemoteInfo && s3RemoteInfo.encryptionStatus === "missing_key",
+  );
 
   const s3LastSyncAt = s3Config?.status?.lastSyncAt;
   const s3LastSyncDisplay = s3LastSyncAt
@@ -1257,6 +1372,25 @@ export function WebdavSyncSection({
               />
             </div>
 
+            {/* Cloud Data Encryption Key */}
+            <div className="flex items-center gap-4">
+              <label className="w-40 text-xs font-medium text-fg-1 shrink-0">
+                {t("settings.webdavSync.encryptionKey")}
+                <span className="block text-badge font-normal text-fg-2">
+                  {t("settings.webdavSync.encryptionKeyHint")}
+                </span>
+              </label>
+              <Input
+                type="password"
+                value={form.encryptionKey}
+                onChange={(e) => updateField("encryptionKey", e.target.value)}
+                placeholder={t("settings.webdavSync.encryptionKeyPlaceholder")}
+                className="text-xs flex-1"
+                autoComplete="off"
+                disabled={isLoading}
+              />
+            </div>
+
             <div className="flex items-start gap-4">
               <label className="w-40 text-xs font-medium text-fg-1 shrink-0">
                 {t("settings.webdavSync.autoSync")}
@@ -1282,7 +1416,7 @@ export function WebdavSyncSection({
             </p>
           )}
           {showAutoSyncError && (
-            <div className="rounded-lg border border-transparent bg-danger-soft px-3 py-2 text-xs text-danger-text">
+            <div className="selectable rounded-lg border border-transparent bg-danger-soft px-3 py-2 text-xs text-danger-text">
               <p className="font-medium">
                 {t("settings.webdavSync.autoSyncLastErrorTitle")}
               </p>
@@ -1550,6 +1684,28 @@ export function WebdavSyncSection({
               />
             </div>
 
+            {/* Cloud Data Encryption Key */}
+            <div className="flex items-center gap-4">
+              <label className="w-40 text-xs font-medium text-fg-1 shrink-0">
+                {t("settings.webdavSync.encryptionKey")}
+                <span className="block text-badge font-normal text-fg-2">
+                  {t("settings.webdavSync.encryptionKeyHint")}
+                </span>
+              </label>
+              <Input
+                type="password"
+                value={s3EncryptionKey}
+                onChange={(e) => {
+                  setS3EncryptionKey(e.target.value);
+                  markS3Dirty();
+                }}
+                placeholder={t("settings.webdavSync.encryptionKeyPlaceholder")}
+                className="text-xs flex-1"
+                autoComplete="off"
+                disabled={isS3Loading}
+              />
+            </div>
+
             {/* Auto Sync toggle */}
             <div className="flex items-start gap-4">
               <label className="w-40 text-xs font-medium text-fg-1 shrink-0">
@@ -1600,7 +1756,7 @@ export function WebdavSyncSection({
             </p>
           )}
           {s3ShowAutoSyncError && (
-            <div className="rounded-lg border border-transparent bg-danger-soft px-3 py-2 text-xs text-danger-text">
+            <div className="selectable rounded-lg border border-transparent bg-danger-soft px-3 py-2 text-xs text-danger-text">
               <p className="font-medium">
                 {t("settings.s3Sync.autoSyncLastErrorTitle")}
               </p>
@@ -1785,6 +1941,30 @@ export function WebdavSyncSection({
                     {t("settings.webdavSync.confirmUpload.legacyNotice")}
                   </p>
                 )}
+                {remoteRequiresPlaintextConfirm && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 space-y-2">
+                    <p className="text-xs font-medium text-destructive">
+                      {t(
+                        "settings.webdavSync.confirmUpload.plaintextDowngradeWarning",
+                      )}
+                    </p>
+                    <label className="flex items-start gap-2 cursor-pointer text-xs text-fg-1">
+                      <input
+                        type="checkbox"
+                        checked={confirmPlaintextOverwrite}
+                        onChange={(e) =>
+                          setConfirmPlaintextOverwrite(e.target.checked)
+                        }
+                        className="mt-0.5 shrink-0"
+                      />
+                      <span>
+                        {t(
+                          "settings.webdavSync.confirmUpload.plaintextDowngradeCheckbox",
+                        )}
+                      </span>
+                    </label>
+                  </div>
+                )}
               </div>
             </DialogDescription>
           </DialogHeader>
@@ -1792,7 +1972,13 @@ export function WebdavSyncSection({
             <Button variant="outline" onClick={closeDialog}>
               {t("common.cancel")}
             </Button>
-            <Button variant="destructive" onClick={handleUploadConfirm}>
+            <Button
+              variant="destructive"
+              onClick={handleUploadConfirm}
+              disabled={
+                remoteRequiresPlaintextConfirm && !confirmPlaintextOverwrite
+              }
+            >
               {t("settings.webdavSync.confirmUpload.confirm")}
             </Button>
           </DialogFooter>
@@ -1927,6 +2113,30 @@ export function WebdavSyncSection({
                     {t("settings.s3Sync.confirmUpload.warning")}
                   </p>
                 )}
+                {s3RemoteRequiresPlaintextConfirm && (
+                  <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 space-y-2">
+                    <p className="text-xs font-medium text-destructive">
+                      {t(
+                        "settings.webdavSync.confirmUpload.plaintextDowngradeWarning",
+                      )}
+                    </p>
+                    <label className="flex items-start gap-2 cursor-pointer text-xs text-fg-1">
+                      <input
+                        type="checkbox"
+                        checked={s3ConfirmPlaintextOverwrite}
+                        onChange={(e) =>
+                          setS3ConfirmPlaintextOverwrite(e.target.checked)
+                        }
+                        className="mt-0.5 shrink-0"
+                      />
+                      <span>
+                        {t(
+                          "settings.webdavSync.confirmUpload.plaintextDowngradeCheckbox",
+                        )}
+                      </span>
+                    </label>
+                  </div>
+                )}
               </div>
             </DialogDescription>
           </DialogHeader>
@@ -1934,7 +2144,13 @@ export function WebdavSyncSection({
             <Button variant="outline" onClick={closeS3Dialog}>
               {t("common.cancel")}
             </Button>
-            <Button variant="destructive" onClick={handleS3UploadConfirm}>
+            <Button
+              variant="destructive"
+              onClick={handleS3UploadConfirm}
+              disabled={
+                s3RemoteRequiresPlaintextConfirm && !s3ConfirmPlaintextOverwrite
+              }
+            >
               {t("settings.s3Sync.confirmUpload.confirm")}
             </Button>
           </DialogFooter>

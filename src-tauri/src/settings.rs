@@ -24,8 +24,9 @@ fn default_true() -> bool {
     true
 }
 
-/// 主页面显示的应用配置
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// 主页面显示的应用配置。缺省值与前端 `DEFAULT_VISIBLE_APPS` 一致（全部显示），
+/// 否则应用页开关显示为开、托盘却不列这个应用
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VisibleApps {
     #[serde(default = "default_true")]
@@ -47,11 +48,11 @@ pub struct VisibleApps {
     pub opencode: bool,
     #[serde(default = "default_true")]
     pub openclaw: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub hermes: bool,
     #[serde(default = "default_true")]
     pub pi: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub omp: bool,
     #[serde(default = "default_true")]
     pub mcode: bool,
@@ -81,7 +82,7 @@ impl Default for VisibleApps {
             grokbuild: true,
             opencode: true,
             openclaw: true,
-            hermes: false, // 默认不显示，需用户手动启用
+            hermes: true,
             pi: true,
             mcode: true,
             kimi: true,
@@ -165,6 +166,9 @@ pub struct WebDavSyncSettings {
     pub remote_root: String,
     #[serde(default = "default_profile")]
     pub profile: String,
+    /// 云数据加密密钥（留空则不加密）
+    #[serde(default)]
+    pub encryption_key: String,
     #[serde(default)]
     pub status: WebDavSyncStatus,
 }
@@ -179,6 +183,7 @@ impl Default for WebDavSyncSettings {
             password: String::new(),
             remote_root: default_remote_root(),
             profile: default_profile(),
+            encryption_key: String::new(),
             status: WebDavSyncStatus::default(),
         }
     }
@@ -249,6 +254,9 @@ pub struct S3SyncSettings {
     /// inferred) survives reopening the page (#6663).
     #[serde(default)]
     pub preset: String,
+    /// 云数据加密密钥（留空则不加密）
+    #[serde(default)]
+    pub encryption_key: String,
     #[serde(default)]
     pub status: WebDavSyncStatus,
 }
@@ -266,6 +274,7 @@ impl Default for S3SyncSettings {
             remote_root: default_remote_root(),
             profile: default_profile(),
             preset: String::new(),
+            encryption_key: String::new(),
             status: WebDavSyncStatus::default(),
         }
     }
@@ -520,7 +529,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub enable_local_proxy: bool,
     /// 是否在主页面显示 Stack 模式开关（默认关闭）。和 `enable_local_proxy` 二选一，只影响
-    /// Claude Code、Codex：它们的开关换成 Stack 模式开关，其余应用仍显示路由开关。
+    /// 有聚合模式的应用（能力表 `stack`）：它们的开关换成 Stack 模式开关，其余应用仍显示路由开关。
     #[serde(default)]
     pub enable_stack_mode: bool,
     /// User has confirmed the local proxy first-run notice
@@ -1976,6 +1985,15 @@ mod tests {
         .expect("visible apps");
 
         assert!(visible.is_visible(&AppType::ClaudeDesktop));
+    }
+
+    #[test]
+    fn visible_apps_defaults_show_every_app_like_the_frontend() {
+        // 前端 `DEFAULT_VISIBLE_APPS` 全部为 true；没保存过 / 旧设置缺字段时托盘要跟应用页开关一致
+        let missing: VisibleApps =
+            serde_json::from_value(serde_json::json!({})).expect("visible apps");
+        assert_eq!(missing, VisibleApps::default());
+        assert!(AppType::all().all(|app| missing.is_visible(&app)));
     }
 
     #[test]

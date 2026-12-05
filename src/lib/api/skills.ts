@@ -51,6 +51,8 @@ export interface SkillRepoTokens {
 
 /** 已安装的 Skill（v3.10.0+ 统一结构） */
 export interface InstalledSkill {
+  /** Clients currently exposing this skill through their managed index. */
+  indexedApps?: AppId[];
   repoUrl?: string;
   id: string;
   name: string;
@@ -209,11 +211,17 @@ export interface SkillRepo {
 // ========== API ==========
 
 export interface IndexCatalog {
+  sharedApps?: AppId[];
   ids: string[];
-  choices: { id: string; name: string; direct: boolean }[];
+  choices: {
+    id: string;
+    name: string;
+    description?: string | null;
+    direct: boolean;
+  }[];
 }
 export const skillsApi = {
-  index(app: "claude" | "codex", ids?: string[]) {
+  index(app: AppId, ids?: string[]) {
     return invoke<IndexCatalog>("skill_index", { app, ids: ids ?? null });
   },
   // ========== 统一管理 API (v3.10.0+) ==========

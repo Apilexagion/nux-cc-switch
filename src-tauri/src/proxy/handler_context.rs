@@ -102,6 +102,9 @@ pub struct RequestContext {
     /// Fork：命中的局域网网关密钥 id（非环回且带有效 key 时存在）。用于把本次请求的用量
     /// 归因到该密钥，供 per-key 配额窗口（Slice D）统计。环回免 key 请求为 None。
     pub gateway_key_id: Option<String>,
+    /// 用量记录用这个 ID，不按响应现算。Antigravity 的 genai 请求由 `labels` 拼出
+    /// `agy:<会话>:<步骤>`，和会话日志导入的 ID 一样，两边才不会各记一份。
+    pub usage_request_id: Option<String>,
 }
 
 impl RequestContext {
@@ -202,7 +205,7 @@ impl RequestContext {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn new_with_model_override(
+    pub(super) async fn new_with_model_override(
         state: &ProxyState,
         body: &serde_json::Value,
         headers: &HeaderMap,
@@ -635,6 +638,7 @@ impl RequestContext {
             privacy_filter_config,
             is_stack,
             gateway_key_id: authed.map(|ak| ak.id.clone()),
+            usage_request_id: None,
         };
         if let Some(cfg) = smart {
             if ctx.apply_smart(state, body, headers, &cfg).await {
@@ -654,7 +658,7 @@ impl RequestContext {
         headers: &HeaderMap,
         cfg: &super::smart_intent::SmartConfig,
     ) -> bool {
-        use super::smart_intent::{classify, Turn};
+        use super::smart_intent::{resolve, Turn};
         let Some(mut turn) = Turn::read(body) else {
             return false;
         };
@@ -665,43 +669,15 @@ impl RequestContext {
             actor.as_deref(),
             child,
         );
-        let decision = state
-            .provider_router
-            .smart_intent
-            .decide(cfg, self.app_type_str, scope, &turn, |index, previous| {
-                classify(self, state, cfg, index, &turn, previous)
-            })
-            .await;
-        let mut trace = decision.trace;
-        let Some(category) = decision.category.and_then(|i| cfg.categories.get(i)) else {
-            if let Some(d) = &mut self.diagnostics {
-                d.smart_intent(trace);
-            }
-            return false;
-        };
-        let mut selected = Vec::new();
-        for target in &category.targets {
-            if let Ok(Some(p)) = state
-                .db
-                .get_provider_by_id(&target.provider_id, &self.app_type)
-            {
-                self.smart_targets.push(target.clone());
-                selected.push(p);
-                if !self.app_config.auto_failover_enabled {
-                    break;
-                }
-            }
-        }
-        let Some(first) = selected.first() else {
-            trace.status = "missingTarget";
-            if let Some(d) = &mut self.diagnostics {
-                d.smart_intent(trace);
-            }
-            return false;
-        };
+        let plan = resolve(self, state, cfg, scope, &turn).await;
         if let Some(d) = &mut self.diagnostics {
-            d.smart_intent(trace);
+            d.smart_intent(plan.trace);
         }
+        let (targets, mut selected): (Vec<_>, Vec<_>) = plan.leaves.into_iter().unzip();
+        let Some(first) = selected.first() else {
+            return false;
+        };
+        self.smart_targets = targets;
         self.provider = first.clone();
         self.current_provider_id.clone_from(&first.id);
         if self.app_config.auto_failover_enabled {
